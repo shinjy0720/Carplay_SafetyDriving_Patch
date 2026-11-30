@@ -54,13 +54,15 @@ import java.util.concurrent.Executors;
 
 public class MainActivity extends Activity implements Engine.Ui {
 
-    private static final int REQ_EXPORT = 11, REQ_RESTORE_FILE = 12;
+    private static final int REQ_EXPORT = 11, REQ_RESTORE_FILE = 12, REQ_IMPORT_KEY = 13;
     static final String ORIGINAL_URL = "https://github.com/PirouetteFlip/bmw-evo-id6-carplay-no-destination-voice";
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private final List<Button> actions = new ArrayList<>();
     private Engine engine;
+    private SshKeys keys;
+    private TextView keyInfo;
     private SharedPreferences prefs;
     private volatile boolean busy;
 
@@ -82,6 +84,7 @@ public class MainActivity extends Activity implements Engine.Ui {
         File dir = getExternalFilesDir("backups");
         if (dir == null) dir = new File(getFilesDir(), "backups");
         engine = new Engine(this, dir);
+        keys = new SshKeys(new File(getFilesDir(), "ssh"));
         setContentView(buildUi());
         loadPrefs();
         showPage(0);
@@ -259,6 +262,33 @@ public class MainActivity extends Activity implements Engine.Ui {
         action(row, "연결 끊기", v -> run("연결 끊기", () -> { engine.detach(); log("연결을 끊었습니다."); }));
         netInfo = text(p, "", 13, false);
 
+        text(p, "SSH 키 (선택)", 16, true);
+        text(p, "SSH를 연 도구에 따라 헤드유닛이 비밀번호 대신 키로만 로그인을 받을 수 있습니다. "
+                + "그럴 때는 아래 '앱 공개키 복사'로 이 앱의 공개키를 헤드유닛에 등록하거나, 가지고 있는 개인키 파일을 가져오세요. "
+                + "키가 있으면 키 로그인을 먼저 시도하고, 안 되면 비밀번호로 시도합니다.", 13, false);
+        LinearLayout krow = new LinearLayout(this);
+        krow.setOrientation(LinearLayout.HORIZONTAL);
+        p.addView(krow);
+        action(krow, "앱 공개키 복사", v -> run("공개키", () -> {
+            String pk = keys.appPublicKey();
+            main.post(() -> {
+                ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                cm.setPrimaryClip(ClipData.newPlainText("pubkey", pk));
+                toast("공개키를 복사했습니다.");
+                updateKeyInfo();
+            });
+            log("앱 공개키(헤드유닛 authorized_keys에 한 줄로 등록):\n" + pk);
+        }));
+        action(krow, "개인키 가져오기…", v -> {
+            Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            i.addCategory(Intent.CATEGORY_OPENABLE);
+            i.setType("*/*");
+            startActivityForResult(i, REQ_IMPORT_KEY);
+        });
+        action(krow, "가져온 키 삭제", v -> { keys.deleteUser(); updateKeyInfo(); toast("가져온 키를 삭제했습니다."); });
+        keyInfo = text(p, "", 13, false);
+        updateKeyInfo();
+
         TextView about = text(p, "패치 방법 원문: PirouetteFlip — " + ORIGINAL_URL + "\n"
                 + "원문 라이선스: CC BY-NC-SA 4.0 · 이 앱도 같은 조건(비상업적 이용, 출처 표기, 동일 조건 공유)으로 배포됩니다.\n"
                 + "참고한 앱: CarPlay 안심주행 안내음 패처 v1.2.2 (CopyLeft)\n"
@@ -347,6 +377,12 @@ public class MainActivity extends Activity implements Engine.Ui {
         return p;
     }
 
+    private void updateKeyInfo() {
+        int n = keys.load().size();
+        keyInfo.setText(n == 0 ? "등록된 키 없음 (비밀번호로만 로그인)"
+                : "로그인에 쓸 키 " + n + "개" + (keys.hasUser() ? " (가져온 키 포함)" : " (앱 키)"));
+    }
+
     private void showPage(int idx) {
         for (int i = 0; i < pages.size(); i++) pages.get(i).setVisibility(i == idx ? View.VISIBLE : View.GONE);
         for (int i = 0; i < tabs.size(); i++) tabs.get(i).setTypeface(i == idx ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
@@ -409,27 +445,29 @@ public class MainActivity extends Activity implements Engine.Ui {
                 List<String> pre = NetTools.prefixes(mine, ex);
                 step("HU 검색 중");
                 log("검색 대역: " + String.join("0/24, ", pre) + "0/24 · 포트 " + pt);
-                java.util.LinkedHashMap<String, String> found = NetTools.scan(n, pre, mine, pt, scanTimeout, (d, t) -> progress("HU 검색 중", d, t));
+                java.util.LinkedHashMap<String, NetTools.Host> found = NetTools.scan(n, pre, mine, pt, scanTimeout, (d, t) -> progress("HU 검색 중", d, t));
                 if (found.isEmpty()) log("SSH 응답 호스트를 찾지 못했습니다.");
                 else {
                     log("SSH 응답 호스트 " + found.size() + "개:");
-                    for (java.util.Map.Entry<String, String> e : found.entrySet())
-                        log("  " + e.getKey() + "  " + (e.getValue().isEmpty() ? "(식별 문자열 없음)" : e.getValue())
-                                + (NetTools.looksLikeOtherDevice(e.getValue()) ? "  ← 일반 PC/NAS로 보임" : ""));
+                    for (java.util.Map.Entry<String, NetTools.Host> e : found.entrySet()) log("  " + e.getKey() + "  " + hostLabel(e.getValue()));
                 }
                 List<String> hosts = new ArrayList<>(found.keySet());
                 hosts.removeAll(candidates);
+                // BMW 진단 포트(6801)도 응답하는 주소가 차량 쪽이다. 그런 주소가 하나면 바로 그 주소로 간다.
+                List<String> car = new ArrayList<>();
+                for (String x : hosts) if (found.get(x).bmwDiag && !NetTools.looksLikeOtherDevice(found.get(x).banner)) car.add(x);
                 if (!h.isEmpty() || hosts.size() <= 1) {
                     candidates.addAll(hosts);
+                } else if (car.size() == 1) {
+                    log(car.get(0) + " — BMW 진단 포트(6801)도 응답합니다. 헤드유닛으로 보고 접속합니다.");
+                    candidates.add(car.get(0));
                 } else {
                     // 여러 대가 보이면 비밀번호를 아무 기기에나 보내지 않도록 사용자가 고른다.
+                    hosts.removeAll(car);
+                    hosts.addAll(0, car);
                     String[] labels = new String[hosts.size()];
-                    for (int i = 0; i < labels.length; i++) {
-                        String b = found.get(hosts.get(i));
-                        labels[i] = hosts.get(i) + "\n" + (b.isEmpty() ? "(식별 문자열 없음)" : b)
-                                + (NetTools.looksLikeOtherDevice(b) ? "  · 일반 PC/NAS로 보임" : "");
-                    }
-                    int pick = choose("SSH 응답 기기가 " + labels.length + "대입니다. 헤드유닛을 골라 주세요.\n(휴대폰이 집·사무실 Wi-Fi에 붙어 있으면 다른 기기들이 보입니다.)", labels);
+                    for (int i = 0; i < labels.length; i++) labels[i] = hosts.get(i) + "\n" + hostLabel(found.get(hosts.get(i)));
+                    int pick = choose("SSH 응답 기기가 " + labels.length + "대입니다. 헤드유닛을 골라 주세요.", labels);
                     if (pick < 0) throw new Engine.Abort("연결을 취소했습니다.");
                     candidates.add(hosts.get(pick));
                 }
@@ -443,7 +481,7 @@ public class MainActivity extends Activity implements Engine.Ui {
                 step("SSH 연결 중 · " + c);
                 HuShell s;
                 try {
-                    s = HuShell.connect(c, pt, u, pw, sf, 15000);
+                    s = HuShell.connect(c, pt, u, pw, keys.load(), sf, 15000);
                 } catch (JSchException e) {
                     log(c + " — " + explain(e));
                     if (isAuth(e)) sawSsh = true;
@@ -464,6 +502,12 @@ public class MainActivity extends Activity implements Engine.Ui {
                     + (m == NetTools.MODE_WIFI ? "\n\n휴대폰이 Wi-Fi OBD 어댑터가 아닌 집·사무실 Wi-Fi에 연결되어 있으면 헤드유닛이 보이지 않습니다." : "")
                     : "SSH 접속에 실패했습니다. 로그를 확인해 주세요.");
         });
+    }
+
+    private static String hostLabel(NetTools.Host x) {
+        return (x.banner.isEmpty() ? "(식별 문자열 없음)" : x.banner)
+                + (x.bmwDiag ? "  · BMW 진단 포트 응답(차량)" : "")
+                + (NetTools.looksLikeOtherDevice(x.banner) ? "  · 일반 PC/NAS로 보임" : "");
     }
 
     private static boolean isAuth(JSchException e) {
@@ -539,6 +583,17 @@ public class MainActivity extends Activity implements Engine.Ui {
                 }
                 if (!Patch.sha256(back).equals(Patch.sha256(d))) throw new Engine.Abort("저장한 파일이 원본과 다릅니다: " + uri);
                 log("저장 완료(검증됨): " + uri.getLastPathSegment());
+            });
+        } else if (req == REQ_IMPORT_KEY) {
+            run("키 가져오기", () -> {
+                byte[] d;
+                try (InputStream in = getContentResolver().openInputStream(uri)) {
+                    if (in == null) throw new Engine.Abort("파일을 열 수 없습니다");
+                    d = Engine.readAll(in, 64 * 1024);
+                }
+                keys.importUser(d);
+                log("개인키를 가져왔습니다. 다음 연결부터 키 로그인을 먼저 시도합니다.");
+                main.post(this::updateKeyInfo);
             });
         } else if (req == REQ_RESTORE_FILE) {
             run("파일로 복원", () -> {

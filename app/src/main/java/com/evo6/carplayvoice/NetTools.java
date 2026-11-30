@@ -135,21 +135,37 @@ final class NetTools {
      * 각 대역 .1~.254 의 port 를 동시에 두드려 열린 호스트와 그 SSH 식별 문자열을 찾는다.
      * 헤드유닛 대역(169.254.199.x)을 앞에 둔다.
      */
-    static LinkedHashMap<String, String> scan(final Network n, List<String> prefixes, List<String> exclude, final int port,
+    /** BMW 진단 포트(HSFZ). 차량(게이트웨이)이 응답한다. */
+    static final int BMW_DIAG_PORT = 6801;
+
+    /** 검색 결과: SSH 식별 문자열과 같은 주소의 BMW 진단 포트 응답 여부. */
+    static final class Host {
+        final String banner;
+        final boolean bmwDiag;
+        Host(String b, boolean d) { banner = b; bmwDiag = d; }
+    }
+
+    static LinkedHashMap<String, Host> scan(final Network n, List<String> prefixes, List<String> exclude, final int port,
                                               final int timeoutMs, final ScanProgress prog) throws InterruptedException {
         final List<String> hosts = new ArrayList<>();
         for (String p : prefixes) for (int i = 1; i <= 254; i++) {
             String h = p + i;
             if (!exclude.contains(h)) hosts.add(h);
         }
-        final Map<String, String> open = new ConcurrentHashMap<>();
+        final Map<String, Host> open = new ConcurrentHashMap<>();
         final AtomicInteger done = new AtomicInteger();
         ExecutorService ex = Executors.newFixedThreadPool(48);
         for (final String h : hosts) {
             ex.execute(() -> {
+                String b = null;
                 try (Socket s = open(n, h, port, timeoutMs)) {
-                    open.put(h, banner(s, Math.max(1500, timeoutMs * 2)));
+                    b = banner(s, Math.max(1500, timeoutMs * 2));
                 } catch (IOException ignored) {}
+                if (b != null) {
+                    boolean diag = false;
+                    try (Socket d6 = open(n, h, BMW_DIAG_PORT, timeoutMs)) { diag = true; } catch (IOException ignored) {}
+                    open.put(h, new Host(b, diag));
+                }
                 int d = done.incrementAndGet();
                 if (prog != null && (d % 32 == 0 || d == hosts.size())) prog.done(d, hosts.size());
             });
@@ -162,7 +178,7 @@ final class NetTools {
             if (la != lb) return la ? -1 : 1;
             return ipKey(a) - ipKey(b) < 0 ? -1 : (ipKey(a) == ipKey(b) ? 0 : 1);
         });
-        LinkedHashMap<String, String> r = new LinkedHashMap<>();
+        LinkedHashMap<String, Host> r = new LinkedHashMap<>();
         for (String k : keys) r.put(k, open.get(k));
         return r;
     }

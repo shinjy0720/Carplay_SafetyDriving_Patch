@@ -47,13 +47,25 @@ public final class HuShell {
 
     public static HuShell connect(String host, int port, String user, final String pass,
                                   SocketFactory sf, int timeoutMs) throws JSchException {
+        return connect(host, port, user, pass, null, sf, timeoutMs);
+    }
+
+    /** @param privateKeys OpenSSH/PEM 형식 개인키들(없으면 null). 공개키 인증을 먼저 시도한다. */
+    public static HuShell connect(String host, int port, String user, final String pass, java.util.List<byte[]> privateKeys,
+                                  SocketFactory sf, int timeoutMs) throws JSchException {
         JSch jsch = new JSch();
+        if (privateKeys != null) {
+            int i = 0;
+            for (byte[] k : privateKeys) jsch.addIdentity("key" + (i++), k.clone(), null, null);
+        }
         Session s = jsch.getSession(user, host, port);
         s.setPassword(pass);
         s.setUserInfo(new PwInfo(pass));
         Properties p = new Properties();
         p.put("StrictHostKeyChecking", "no");
-        p.put("PreferredAuthentications", "password,keyboard-interactive");
+        p.put("PreferredAuthentications", "publickey,password,keyboard-interactive");
+        // 오래된 SSH 서버는 RSA 키 서명에 ssh-rsa(SHA-1)만 받는다.
+        p.put("PubkeyAcceptedAlgorithms", JSch.getConfig("PubkeyAcceptedAlgorithms") + ",ssh-rsa");
         // 헤드유닛 SSH 서버가 오래된 알고리즘만 지원할 수 있어 뒤쪽에 덧붙인다.
         p.put("kex", JSch.getConfig("kex") + ",diffie-hellman-group14-sha1,diffie-hellman-group-exchange-sha1,diffie-hellman-group1-sha1");
         p.put("server_host_key", JSch.getConfig("server_host_key") + ",ssh-rsa,ssh-dss");
