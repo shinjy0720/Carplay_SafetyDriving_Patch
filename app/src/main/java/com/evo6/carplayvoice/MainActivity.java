@@ -474,7 +474,7 @@ public class MainActivity extends Activity implements Engine.Ui {
     private static String explain(JSchException e) {
         String m = String.valueOf(e.getMessage());
         String l = m.toLowerCase(Locale.ROOT);
-        if (l.contains("auth")) return "계정·비밀번호를 확인해 주세요. 틀린 비밀번호를 반복하면 잠시 막힐 수 있으니 10~20초 뒤 다시 시도해 주세요.";
+        if (l.contains("auth")) return "로그인 거절(" + m + "). 계정·비밀번호를 확인해 주세요. 틀린 비밀번호를 반복하면 잠시 막힐 수 있으니 10~20초 뒤 다시 시도해 주세요.";
         if (l.contains("algorithm negotiation") || l.contains("no matching"))
             return "헤드유닛 SSH 서버의 암호 방식과 맞지 않습니다. 로그 전문을 이슈로 보내 주세요: " + m;
         if (l.contains("timeout") || l.contains("timed out") || l.contains("refused") || l.contains("unreachable"))
