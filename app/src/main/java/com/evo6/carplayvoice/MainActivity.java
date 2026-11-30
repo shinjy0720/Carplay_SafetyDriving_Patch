@@ -55,6 +55,9 @@ import java.util.concurrent.Executors;
 public class MainActivity extends Activity implements Engine.Ui {
 
     private static final int REQ_EXPORT = 11, REQ_RESTORE_FILE = 12, REQ_IMPORT_KEY = 13;
+    // NBT EVO 헤드유닛의 커뮤니티 공개 기본 root 비밀번호(원본 CarPlayVoicePatcher·관련 오픈 도구들에
+    // 그대로 들어 있는 값). 본인 차량 접속용 기본값으로 미리 채워 둔다. 다른 값이면 칸에서 바꾸면 됨.
+    static final String DEFAULT_HU_PW = "ts&SK412";
     static final String ORIGINAL_URL = "https://github.com/PirouetteFlip/bmw-evo-id6-carplay-no-destination-voice";
 
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -251,7 +254,7 @@ public class MainActivity extends Activity implements Engine.Ui {
         host = field(p, "헤드유닛 IP (비우면 자동 검색)", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
         port = field(p, "포트 (기본 22)", InputType.TYPE_CLASS_NUMBER);
         user = field(p, "계정 (예: root)", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-        pass = field(p, "비밀번호 (헤드유닛은 보통 비워 둠)", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        pass = field(p, "비밀번호", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
         extra = field(p, "추가 검색 대역 (선택, 예: 192.168.16.)", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
 
         LinearLayout row = new LinearLayout(this);
@@ -732,11 +735,11 @@ public class MainActivity extends Activity implements Engine.Ui {
     // ------------------------------------------------------------------ 설정 저장
 
     private void loadPrefs() {
-        modeGroup.check(1000 + prefs.getInt("mode", NetTools.MODE_ETHERNET));
+        modeGroup.check(1000 + prefs.getInt("mode", NetTools.MODE_WIFI));
         host.setText(prefs.getString("host", ""));
         port.setText(String.valueOf(prefs.getInt("port", 22)));
         user.setText(prefs.getString("user", "root"));
-        pass.setText(prefs.getString("pass", ""));
+        pass.setText(prefs.getString("pass", DEFAULT_HU_PW));
         extra.setText(prefs.getString("extra", ""));
         rebootCmd.setText(prefs.getString("reboot", ""));
         usbBackup.setChecked(prefs.getBoolean("usb", true));
