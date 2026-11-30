@@ -1,0 +1,665 @@
+package com.evo6.carplayvoice;
+
+import android.Manifest;
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.net.Network;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.text.InputType;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.WindowManager;
+import android.widget.Button;
+import android.widget.CheckBox;
+import android.widget.EditText;
+import android.widget.HorizontalScrollView;
+import android.widget.LinearLayout;
+import android.widget.ProgressBar;
+import android.widget.RadioButton;
+import android.widget.RadioGroup;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import com.evo6.carplayvoice.core.Engine;
+import com.evo6.carplayvoice.core.HuShell;
+import com.evo6.carplayvoice.core.Patch;
+import com.jcraft.jsch.JSchException;
+
+import java.io.File;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Date;
+import java.util.List;
+import java.util.Locale;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+public class MainActivity extends Activity implements Engine.Ui {
+
+    private static final int REQ_EXPORT = 11, REQ_RESTORE_FILE = 12;
+    static final String ORIGINAL_URL = "https://github.com/PirouetteFlip/bmw-evo-id6-carplay-no-destination-voice";
+
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private final ExecutorService worker = Executors.newSingleThreadExecutor();
+    private final List<Button> actions = new ArrayList<>();
+    private Engine engine;
+    private SharedPreferences prefs;
+    private volatile boolean busy;
+
+    private TextView status, logView, progLabel, modeHelp, netInfo, diagView;
+    private ScrollView logScroll;
+    private ProgressBar progBar;
+    private CheckBox ackRisk, ackPark, usbBackup;
+    private RadioGroup modeGroup;
+    private EditText host, port, user, pass, extra, rebootCmd;
+    private final List<View> pages = new ArrayList<>();
+    private final List<Button> tabs = new ArrayList<>();
+    private final StringBuilder logText = new StringBuilder();
+    private final SimpleDateFormat ts = new SimpleDateFormat("HH:mm:ss", Locale.KOREA);
+
+    @Override
+    protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        prefs = getSharedPreferences("cfg", MODE_PRIVATE);
+        File dir = getExternalFilesDir("backups");
+        if (dir == null) dir = new File(getFilesDir(), "backups");
+        engine = new Engine(this, dir);
+        setContentView(buildUi());
+        loadPrefs();
+        showPage(0);
+        log("CarPlay 무목적지 안내음 패처 v" + BuildConfig.VERSION_NAME + " 시작");
+        log("백업 폴더: " + dir.getAbsolutePath());
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 1);
+        }
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (busy) { toast("작업이 끝날 때까지 기다려 주세요."); return; }
+        new AlertDialog.Builder(this).setMessage("헤드유닛 연결을 끊고 앱을 닫을까요?")
+                .setPositiveButton("예", (d, w) -> finish()).setNegativeButton("아니오", null).show();
+    }
+
+    @Override
+    protected void onDestroy() {
+        savePrefs();
+        worker.execute(() -> engine.detach());
+        worker.shutdown();
+        super.onDestroy();
+    }
+
+    // ------------------------------------------------------------------ UI 구성
+
+    private int dp(int v) { return (int) TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, getResources().getDisplayMetrics()); }
+
+    private View buildUi() {
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+
+        status = new TextView(this);
+        status.setPadding(dp(16), dp(10), dp(16), dp(6));
+        status.setTextSize(15);
+        root.addView(status);
+        setConnected(false);
+
+        HorizontalScrollView hs = new HorizontalScrollView(this);
+        LinearLayout tabRow = new LinearLayout(this);
+        tabRow.setPadding(dp(8), 0, dp(8), 0);
+        String[] names = {"1 연결", "2 진단", "3 패치", "4 마무리", "↺ 복원·도구"};
+        for (int i = 0; i < names.length; i++) {
+            final int idx = i;
+            Button t = new Button(this);
+            t.setText(names[i]);
+            t.setAllCaps(false);
+            t.setOnClickListener(v -> showPage(idx));
+            tabs.add(t);
+            tabRow.addView(t);
+        }
+        hs.addView(tabRow);
+        root.addView(hs);
+
+        ScrollView sv = new ScrollView(this);
+        LinearLayout holder = new LinearLayout(this);
+        holder.setOrientation(LinearLayout.VERTICAL);
+        holder.setPadding(dp(16), dp(8), dp(16), dp(16));
+        holder.addView(pageConnect());
+        holder.addView(pageDiagnose());
+        holder.addView(pagePatch());
+        holder.addView(pageFinish());
+        holder.addView(pageRestore());
+        sv.addView(holder);
+        root.addView(sv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 3f));
+
+        LinearLayout bottom = new LinearLayout(this);
+        bottom.setOrientation(LinearLayout.VERTICAL);
+        bottom.setPadding(dp(12), dp(4), dp(12), dp(8));
+        bottom.setBackgroundColor(0x14000000);
+        LinearLayout pr = new LinearLayout(this);
+        pr.setGravity(Gravity.CENTER_VERTICAL);
+        progLabel = new TextView(this);
+        progLabel.setText("대기");
+        progLabel.setTextSize(13);
+        pr.addView(progLabel, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        Button copy = new Button(this);
+        copy.setText("로그 복사");
+        copy.setAllCaps(false);
+        copy.setOnClickListener(v -> {
+            ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+            cm.setPrimaryClip(ClipData.newPlainText("log", logText.toString()));
+            toast("로그를 복사했습니다.");
+        });
+        pr.addView(copy);
+        bottom.addView(pr);
+        progBar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        progBar.setMax(1000);
+        bottom.addView(progBar);
+        logScroll = new ScrollView(this);
+        logView = new TextView(this);
+        logView.setTypeface(Typeface.MONOSPACE);
+        logView.setTextSize(12);
+        logView.setTextIsSelectable(true);
+        logScroll.addView(logView);
+        bottom.addView(logScroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        root.addView(bottom, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 2f));
+        return root;
+    }
+
+    private LinearLayout page() {
+        LinearLayout p = new LinearLayout(this);
+        p.setOrientation(LinearLayout.VERTICAL);
+        pages.add(p);
+        return p;
+    }
+
+    private TextView text(LinearLayout p, String s, int sizeSp, boolean bold) {
+        TextView t = new TextView(this);
+        t.setText(s);
+        t.setTextSize(sizeSp);
+        if (bold) t.setTypeface(Typeface.DEFAULT_BOLD);
+        t.setPadding(0, dp(6), 0, dp(6));
+        p.addView(t);
+        return t;
+    }
+
+    private EditText field(LinearLayout p, String hint, int type) {
+        EditText e = new EditText(this);
+        e.setHint(hint);
+        e.setInputType(type);
+        e.setSingleLine(true);
+        p.addView(e);
+        return e;
+    }
+
+    private Button action(LinearLayout p, String label, View.OnClickListener l) {
+        Button b = new Button(this);
+        b.setText(label);
+        b.setAllCaps(false);
+        b.setOnClickListener(l);
+        p.addView(b);
+        actions.add(b);
+        return b;
+    }
+
+    private View pageConnect() {
+        LinearLayout p = page();
+        text(p, "시작 전 확인", 18, true);
+        TextView w = text(p, "헤드유닛 실행 파일을 바꾸는 작업이라 잘못되면 부팅이 안 될 수 있습니다. 책임은 본인에게 있으며 차량 보증에 영향을 줄 수 있습니다. "
+                + "SSH는 다른 도구로 먼저 열어 둔 상태여야 합니다.", 14, false);
+        w.setTextColor(0xFFB34700);
+        ackRisk = new CheckBox(this);
+        ackRisk.setText("부팅 불가 위험을 이해했고 책임은 본인에게 있습니다");
+        p.addView(ackRisk);
+        ackPark = new CheckBox(this);
+        ackPark.setText("차량은 정차 상태이고, 작업 중 시동을 끄지 않습니다");
+        p.addView(ackPark);
+
+        text(p, "헤드유닛 연결", 18, true);
+        modeGroup = new RadioGroup(this);
+        String[] modes = {"유선 · USB-이더넷 어댑터 + OBD-ENET 케이블", "무선 · Wi-Fi OBD(ENET) 어댑터", "휴대폰 기본 네트워크 (주소 직접 지정)"};
+        for (int i = 0; i < modes.length; i++) {
+            RadioButton rb = new RadioButton(this);
+            rb.setId(1000 + i);
+            rb.setText(modes[i]);
+            modeGroup.addView(rb);
+        }
+        modeGroup.setOnCheckedChangeListener((g, id) -> updateModeHelp());
+        p.addView(modeGroup);
+        modeHelp = text(p, "", 13, false);
+
+        host = field(p, "헤드유닛 IP (비우면 자동 검색)", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        port = field(p, "포트 (기본 22)", InputType.TYPE_CLASS_NUMBER);
+        user = field(p, "계정 (예: root)", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        pass = field(p, "비밀번호 (없으면 비워 둠)", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        extra = field(p, "추가 검색 대역 (선택, 예: 192.168.16.)", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        p.addView(row);
+        action(row, "연결", v -> connect(false));
+        action(row, "자동 검색", v -> connect(true));
+        action(row, "연결 끊기", v -> run("연결 끊기", () -> { engine.detach(); log("연결을 끊었습니다."); }));
+        netInfo = text(p, "", 13, false);
+
+        TextView about = text(p, "패치 방법 원문: PirouetteFlip — " + ORIGINAL_URL + "\n"
+                + "원문 라이선스: CC BY-NC-SA 4.0 · 이 앱도 같은 조건(비상업적 이용, 출처 표기, 동일 조건 공유)으로 배포됩니다.\n"
+                + "참고한 앱: CarPlay 안심주행 안내음 패처 v1.2.2 (CopyLeft)\n"
+                + "검증 범위: 원문 기준 BMW F33 LCI 1대(유선 연결). Wi-Fi OBD 어댑터 경로는 실차 검증 기록이 없습니다.", 12, false);
+        about.setTextColor(Color.GRAY);
+        about.setPadding(0, dp(16), 0, 0);
+        return p;
+    }
+
+    private View pageDiagnose() {
+        LinearLayout p = page();
+        text(p, "지원 여부 진단", 18, true);
+        text(p, "Connectivity 파일(약 7.5MB)을 휴대폰으로 받아 SHA-256과 패치 위치를 확인합니다. 원본이면 앱 폴더에 백업으로 자동 저장됩니다.", 14, false);
+        action(p, "진단 시작", v -> run("진단", () -> {
+            Patch.Analysis a = engine.diagnose();
+            main.post(() -> diagView.setText(a.describe()));
+        }));
+        action(p, "백업 내보내기 (다운로드 폴더 등)", v -> exportBackup());
+        text(p, "앱을 지우면 앱 폴더의 백업도 함께 지워집니다. 내보내기로 따로 보관해 두세요.", 13, false);
+        diagView = text(p, "아직 진단하지 않았습니다", 14, true);
+        return p;
+    }
+
+    private View pagePatch() {
+        LinearLayout p = page();
+        text(p, "안심주행 패치 적용", 18, true);
+        text(p, "handleAltAudioUpdate 안의 beq(19 00 00 0a)를 NOP(00 00 a0 e1)으로 바꿉니다. 단계마다 검증하고, 하나라도 어긋나면 멈춥니다. "
+                + "실제 파일은 RAM 사본을 검증한 뒤 마지막에 한 번에 교체되며, 이 교체 구간은 연결이 끊겨도 헤드유닛에서 끝까지 실행됩니다.", 14, false);
+        usbBackup = new CheckBox(this);
+        usbBackup.setText("USB에도 원본을 백업합니다 (/fs/usb0)");
+        p.addView(usbBackup);
+        text(p, "백업용 USB(8MB 이상 여유, 쓰기 가능)를 차량 USB 포트에 꽂아 두세요.", 13, false);
+        action(p, "패치 적용", v -> {
+            if (!acked()) return;
+            confirmThen("헤드유닛의 Connectivity를 패치합니다.\n작업이 끝날 때까지 앱을 닫거나 연결을 끊지 마세요.\n\n진행할까요?",
+                    () -> run("패치", () -> {
+                        engine.patch(usbBackup.isChecked());
+                        main.post(() -> new AlertDialog.Builder(this).setTitle("패치 완료")
+                                .setMessage("패치가 끝났고 교체된 파일까지 검증했습니다.\n'4 마무리'에서 정차 상태로 헤드유닛을 재부팅해 주세요.\n\n"
+                                        + "재부팅하면 SSH가 다시 닫힐 수 있습니다. 문제가 생기면 SSH를 다시 열고 '복원'을 쓰세요.")
+                                .setPositiveButton("확인", null).show());
+                    }));
+        });
+        return p;
+    }
+
+    private View pageFinish() {
+        LinearLayout p = page();
+        text(p, "적용 확인", 18, true);
+        text(p, "Connectivity는 자동 재시작되지 않으므로 재부팅해야 패치가 적용됩니다. 재부팅 전에 파일 상태를 자동으로 확인합니다. "
+                + "기존 도구에서 쓰던 재부팅 명령을 넣고, 모르면 비워 두고 볼륨 버튼을 길게 눌러 재시작해 주세요.", 14, false);
+        action(p, "패치 상태 확인", v -> run("상태 확인", () -> engine.status()));
+        rebootCmd = field(p, "재부팅 명령", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        action(p, "헤드유닛 재부팅", v -> {
+            if (!acked()) return;
+            String cmd = rebootCmd.getText().toString();
+            confirmThen("헤드유닛을 재부팅합니다.\n명령: " + (cmd.trim().isEmpty() ? "(비어 있음)" : cmd), () -> run("재부팅", () -> {
+                engine.reboot(cmd);
+                main.post(() -> setConnected(false));
+            }));
+        });
+        text(p, "재부팅 후 목적지 없이 CarPlay 내비를 띄우고 안내음이 나는지 들어 보세요. 음악·전화·순정 내비도 함께 확인해 주세요. "
+                + "로그는 빨리 밀리므로 안내음이 나온 직후 10초 안에 아래 버튼을 누르세요. sourceID=23 → sinkID=4 연결이 보이면 정상입니다.", 14, false);
+        action(p, "안내음 로그 보기", v -> run("로그 확인", () -> {
+            String t = engine.guidanceLog();
+            log(t);
+        }));
+        text(p, "펌웨어 업데이트나 코딩으로 Connectivity가 교체되면 패치는 사라집니다.", 13, false);
+        return p;
+    }
+
+    private View pageRestore() {
+        LinearLayout p = page();
+        text(p, "원본 복원", 18, true);
+        text(p, "복원 전에 현재 파일과 같은 펌웨어인지 비교하며, 복원 후에는 재부팅해 주세요.", 14, false);
+        action(p, "차량 내부 백업(Connectivity.orig)으로 복원", v -> { if (acked()) run("복원", () -> engine.restoreFromOrig()); });
+        action(p, "앱 백업에서 복원…", v -> { if (acked()) pickAppBackup(); });
+        action(p, "파일 선택해 복원…", v -> {
+            if (!acked()) return;
+            Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            i.addCategory(Intent.CATEGORY_OPENABLE);
+            i.setType("*/*");
+            startActivityForResult(i, REQ_RESTORE_FILE);
+        });
+        text(p, "SSH가 열리지 않는 상태에서는 이 앱으로 복구할 수 없습니다. 그래서 재부팅은 반드시 검증이 끝난 뒤 정차 상태에서만 하세요.", 13, false);
+        return p;
+    }
+
+    private void showPage(int idx) {
+        for (int i = 0; i < pages.size(); i++) pages.get(i).setVisibility(i == idx ? View.VISIBLE : View.GONE);
+        for (int i = 0; i < tabs.size(); i++) tabs.get(i).setTypeface(i == idx ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+    }
+
+    private int mode() {
+        int id = modeGroup.getCheckedRadioButtonId();
+        return id < 1000 ? NetTools.MODE_ETHERNET : id - 1000;
+    }
+
+    private void updateModeHelp() {
+        switch (mode()) {
+            case NetTools.MODE_WIFI:
+                modeHelp.setText("Wi-Fi OBD(ENET) 어댑터를 OBD 포트에 꽂고, 휴대폰을 어댑터의 Wi-Fi에 먼저 연결하세요. "
+                        + "'인터넷 없음' 알림이 뜨면 '연결 유지'를 고르세요. 모바일 데이터가 켜져 있어도 앱은 Wi-Fi 쪽으로만 접속합니다.\n"
+                        + "어댑터마다 헤드유닛 SSH(22번)를 그대로 전달하는지 다릅니다. 자동 검색에서 헤드유닛이 안 보이면 이 어댑터로는 어렵습니다. "
+                        + "무선은 끊길 수 있으니 휴대폰을 차 안에 두고, 화면이 꺼지지 않게 해 주세요.");
+                break;
+            case NetTools.MODE_DEFAULT:
+                modeHelp.setText("특정 네트워크에 묶지 않고 휴대폰의 기본 경로로 접속합니다. 헤드유닛 IP를 직접 넣어 주세요.");
+                break;
+            default:
+                modeHelp.setText("USB-이더넷 어댑터와 OBD-ENET 케이블로 휴대폰과 차량을 연결하고, 시동(또는 ACC)을 켠 뒤 접속해 주세요. "
+                        + "Wi-Fi·모바일 데이터가 켜져 있어도 이더넷 쪽으로 접속합니다.");
+        }
+    }
+
+    // ------------------------------------------------------------------ 연결
+
+    private void connect(boolean forceScan) {
+        if (!acked()) return;
+        savePrefs();
+        final int m = mode();
+        final String h = host.getText().toString().trim();
+        final int pt = parsePort();
+        final String u = user.getText().toString().trim();
+        final String pw = pass.getText().toString();
+        final String ex = extra.getText().toString();
+        if (m == NetTools.MODE_DEFAULT && h.isEmpty()) { toast("기본 네트워크 모드에서는 헤드유닛 IP를 넣어 주세요."); return; }
+        if (u.isEmpty()) { toast("계정을 넣어 주세요."); return; }
+        run("연결", () -> {
+            engine.detach();
+            main.post(() -> setConnected(false));
+            Network n = NetTools.find(this, m);
+            if (m == NetTools.MODE_ETHERNET && n == null)
+                throw new Engine.Abort("이더넷 어댑터 네트워크를 찾지 못했습니다. 어댑터·케이블 연결과 시동(ACC)을 확인해 주세요.");
+            if (m == NetTools.MODE_WIFI && n == null)
+                throw new Engine.Abort("Wi-Fi 네트워크를 찾지 못했습니다. 휴대폰을 Wi-Fi OBD 어댑터의 Wi-Fi에 먼저 연결해 주세요.");
+            List<String> mine = NetTools.ipv4(this, n);
+            String info = n == null ? "기본 네트워크" : (m == NetTools.MODE_WIFI ? "Wi-Fi" : "이더넷") + " · 휴대폰 주소 "
+                    + (mine.isEmpty() ? "(주소 없음)" : String.join(", ", mine));
+            log(info);
+            main.post(() -> netInfo.setText(info));
+            int scanTimeout = m == NetTools.MODE_WIFI ? 900 : 400;
+            com.jcraft.jsch.SocketFactory sf = NetTools.jsch(n, m == NetTools.MODE_WIFI ? 8000 : 5000);
+
+            List<String> candidates = new ArrayList<>();
+            if (!h.isEmpty()) candidates.add(h);
+            if (forceScan || h.isEmpty()) {
+                List<String> pre = NetTools.prefixes(mine, ex);
+                step("HU 검색 중");
+                log("검색 대역: " + String.join("0/24, ", pre) + "0/24 · 포트 " + pt);
+                List<String> found = NetTools.scan(n, pre, mine, pt, scanTimeout, (d, t) -> progress("HU 검색 중", d, t));
+                log(found.isEmpty() ? "SSH 응답 호스트를 찾지 못했습니다." : "SSH 응답 호스트: " + String.join(", ", found));
+                for (String f : found) if (!candidates.contains(f)) candidates.add(f);
+            }
+            if (candidates.isEmpty())
+                throw new Engine.Abort("SSH 응답 호스트를 찾지 못했습니다. " + (m == NetTools.MODE_WIFI
+                        ? "Wi-Fi 연결, SSH 개방 상태, 어댑터가 헤드유닛까지 전달하는지 확인해 주세요. 어댑터 설명서의 차량 주소 대역을 '추가 검색 대역'에 넣어 볼 수도 있습니다."
+                        : "케이블·SSH 개방 상태를 확인해 주세요."));
+            boolean sawSsh = false;
+            for (String c : candidates) {
+                step("SSH 연결 중 · " + c);
+                HuShell s;
+                try {
+                    s = HuShell.connect(c, pt, u, pw, sf, 15000);
+                } catch (JSchException e) {
+                    log(c + " — " + explain(e));
+                    if (isAuth(e)) sawSsh = true;
+                    continue;
+                }
+                sawSsh = true;
+                if (s.exists(Patch.LIVE)) {
+                    log(c + " — Connectivity 파일 확인. 이 노드로 연결합니다.");
+                    engine.attach(s);
+                    main.post(() -> { setConnected(true); host.setText(c); savePrefs(); showPage(1); });
+                    log("연결 완료 — '진단'을 누르세요.");
+                    return;
+                }
+                log(c + " — Connectivity 없음(omap 노드 아님).");
+                s.close();
+            }
+            throw new Engine.Abort(sawSsh ? "SSH 노드는 찾았지만 Connectivity 파일이 있는 노드를 찾지 못했습니다. 계정·비밀번호가 맞는지 확인해 주세요."
+                    : "SSH 접속에 실패했습니다. 로그를 확인해 주세요.");
+        });
+    }
+
+    private static boolean isAuth(JSchException e) {
+        String m = String.valueOf(e.getMessage()).toLowerCase(Locale.ROOT);
+        return m.contains("auth");
+    }
+
+    private static String explain(JSchException e) {
+        String m = String.valueOf(e.getMessage());
+        String l = m.toLowerCase(Locale.ROOT);
+        if (l.contains("auth")) return "계정·비밀번호를 확인해 주세요. 틀린 비밀번호를 반복하면 잠시 막힐 수 있으니 10~20초 뒤 다시 시도해 주세요.";
+        if (l.contains("algorithm negotiation") || l.contains("no matching"))
+            return "헤드유닛 SSH 서버의 암호 방식과 맞지 않습니다. 로그 전문을 이슈로 보내 주세요: " + m;
+        if (l.contains("timeout") || l.contains("timed out") || l.contains("refused") || l.contains("unreachable"))
+            return "SSH가 열려 있는지, IP·케이블·Wi-Fi 연결을 확인해 주세요. (" + m + ")";
+        return "SSH 접속 실패: " + m;
+    }
+
+    private int parsePort() {
+        try { return Integer.parseInt(port.getText().toString().trim()); } catch (NumberFormatException e) { return 22; }
+    }
+
+    private void setConnected(boolean c) {
+        status.setText(c ? "● 연결됨" : "● 연결 안 됨");
+        status.setTextColor(c ? 0xFF0B7A4B : 0xFF888888);
+    }
+
+    // ------------------------------------------------------------------ 백업 · 복원
+
+    private void exportBackup() {
+        File f = engine.lastBackup();
+        if (f == null) {
+            List<File> all = engine.listBackups();
+            if (!all.isEmpty()) f = all.get(all.size() - 1);
+        }
+        if (f == null) { toast("앱 폴더에 백업이 없습니다. 먼저 진단을 실행해 주세요."); return; }
+        prefs.edit().putString("exportFile", f.getAbsolutePath()).apply();
+        Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+        i.addCategory(Intent.CATEGORY_OPENABLE);
+        i.setType("application/octet-stream");
+        i.putExtra(Intent.EXTRA_TITLE, f.getName());
+        try { startActivityForResult(i, REQ_EXPORT); } catch (Exception e) { toast("파일 저장 화면을 열 수 없습니다. 앱 폴더의 백업을 이용해 주세요."); }
+    }
+
+    private void pickAppBackup() {
+        final List<File> all = engine.listBackups();
+        if (all.isEmpty()) { toast("앱 폴더에 백업이 없습니다."); return; }
+        String[] names = new String[all.size()];
+        for (int i = 0; i < names.length; i++) names[i] = all.get(i).getName() + String.format(Locale.KOREA, "  (%,d 바이트)", all.get(i).length());
+        new AlertDialog.Builder(this).setTitle("복원할 백업 선택 (원본 파일만 가능)")
+                .setItems(names, (d, w) -> run("복원", () -> engine.restoreFromBytes(Engine.readFile(all.get(w)), all.get(w).getName())))
+                .setNegativeButton("취소", null).show();
+    }
+
+    @Override
+    protected void onActivityResult(int req, int res, Intent data) {
+        super.onActivityResult(req, res, data);
+        if (res != RESULT_OK || data == null || data.getData() == null) return;
+        final Uri uri = data.getData();
+        if (req == REQ_EXPORT) {
+            final String path = prefs.getString("exportFile", null);
+            if (path == null) return;
+            run("저장", () -> {
+                byte[] d = Engine.readFile(new File(path));
+                try (OutputStream os = getContentResolver().openOutputStream(uri)) {
+                    if (os == null) throw new Engine.Abort("저장 위치를 열 수 없습니다");
+                    os.write(d);
+                }
+                byte[] back;
+                try (InputStream in = getContentResolver().openInputStream(uri)) {
+                    if (in == null) throw new Engine.Abort("저장한 파일을 다시 열 수 없습니다");
+                    back = Engine.readAll(in, 64L << 20);
+                }
+                if (!Patch.sha256(back).equals(Patch.sha256(d))) throw new Engine.Abort("저장한 파일이 원본과 다릅니다: " + uri);
+                log("저장 완료(검증됨): " + uri.getLastPathSegment());
+            });
+        } else if (req == REQ_RESTORE_FILE) {
+            run("파일로 복원", () -> {
+                byte[] d;
+                try (InputStream in = getContentResolver().openInputStream(uri)) {
+                    if (in == null) throw new Engine.Abort("파일을 열 수 없습니다");
+                    d = Engine.readAll(in, 64L << 20);
+                }
+                engine.restoreFromBytes(d, String.valueOf(uri.getLastPathSegment()));
+            });
+        }
+    }
+
+    // ------------------------------------------------------------------ 작업 실행
+
+    interface Task { void run() throws Exception; }
+
+    private boolean acked() {
+        if (!ackRisk.isChecked() || !ackPark.isChecked()) {
+            showPage(0);
+            toast("'1 연결'의 시작 전 확인 항목을 체크해 주세요.");
+            return false;
+        }
+        return true;
+    }
+
+    private void confirmThen(String msg, Runnable yes) {
+        new AlertDialog.Builder(this).setMessage(msg).setPositiveButton("예", (d, w) -> yes.run())
+                .setNegativeButton("아니오", null).show();
+    }
+
+    private void run(final String name, final Task t) {
+        if (busy) { toast("다른 작업이 진행 중입니다."); return; }
+        busy = true;
+        setActionsEnabled(false);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        startKeepAlive(true);
+        worker.execute(() -> {
+            String fail = null;
+            boolean disconnected = false;
+            try {
+                t.run();
+            } catch (Engine.Abort e) {
+                fail = e.getMessage();
+            } catch (HuShell.Disconnected e) {
+                fail = e.getMessage() + "\n\n재부팅하지 마시고, 다시 연결한 뒤 '패치 상태 확인'을 눌러 주세요.";
+                disconnected = true;
+            } catch (Throwable e) {
+                fail = "오류: " + e.getClass().getSimpleName() + ": " + e.getMessage();
+            }
+            final String f = fail;
+            final boolean dc = disconnected || !engine.connected();
+            main.post(() -> {
+                busy = false;
+                setActionsEnabled(true);
+                getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                startKeepAlive(false);
+                progLabel.setText(f == null ? name + " 완료" : name + " 중단");
+                if (dc) setConnected(false);
+                if (f != null) {
+                    log("중단됨: " + f);
+                    new AlertDialog.Builder(this).setTitle(name + " 중단").setMessage(f).setPositiveButton("확인", null).show();
+                }
+            });
+        });
+    }
+
+    private void setActionsEnabled(boolean e) { for (Button b : actions) b.setEnabled(e); }
+
+    private void startKeepAlive(boolean on) {
+        Intent i = new Intent(this, KeepAliveService.class);
+        try {
+            if (!on) { stopService(i); return; }
+            if (Build.VERSION.SDK_INT >= 26) startForegroundService(i); else startService(i);
+        } catch (Exception e) {
+            // 알림 권한이 없거나 시스템이 막아도 작업은 화면 켜짐 상태로 계속한다
+        }
+    }
+
+    // ------------------------------------------------------------------ Engine.Ui
+
+    @Override
+    public void log(final String line) {
+        final String s = ts.format(new Date()) + "  " + line + "\n";
+        main.post(() -> {
+            logText.append(s);
+            logView.append(s);
+            logScroll.post(() -> logScroll.fullScroll(View.FOCUS_DOWN));
+        });
+    }
+
+    @Override
+    public void step(final String title) {
+        log("▶ " + title);
+        main.post(() -> { progLabel.setText(title); progBar.setIndeterminate(true); });
+    }
+
+    private long lastProg;
+
+    @Override
+    public void progress(final String label, final long done, final long total) {
+        long now = System.currentTimeMillis();
+        if (now - lastProg < 150 && done < total) return;
+        lastProg = now;
+        main.post(() -> {
+            progBar.setIndeterminate(false);
+            progBar.setProgress(total > 0 ? (int) (done * 1000 / total) : 0);
+            progLabel.setText(total > 1000 ? String.format(Locale.KOREA, "%s %,d / %,d", label, done, total)
+                    : String.format(Locale.KOREA, "%s %d / %d", label, done, total));
+        });
+    }
+
+    @Override
+    public boolean confirm(final String message) {
+        final boolean[] r = {false};
+        final CountDownLatch latch = new CountDownLatch(1);
+        main.post(() -> new AlertDialog.Builder(this).setTitle("주의").setMessage(message).setCancelable(false)
+                .setPositiveButton("예", (d, w) -> { r[0] = true; latch.countDown(); })
+                .setNegativeButton("아니오", (d, w) -> latch.countDown()).show());
+        try { latch.await(); } catch (InterruptedException e) { return false; }
+        return r[0];
+    }
+
+    // ------------------------------------------------------------------ 설정 저장
+
+    private void loadPrefs() {
+        modeGroup.check(1000 + prefs.getInt("mode", NetTools.MODE_ETHERNET));
+        host.setText(prefs.getString("host", ""));
+        port.setText(String.valueOf(prefs.getInt("port", 22)));
+        user.setText(prefs.getString("user", "root"));
+        pass.setText(prefs.getString("pass", ""));
+        extra.setText(prefs.getString("extra", ""));
+        rebootCmd.setText(prefs.getString("reboot", ""));
+        usbBackup.setChecked(prefs.getBoolean("usb", true));
+        updateModeHelp();
+    }
+
+    private void savePrefs() {
+        prefs.edit().putInt("mode", mode()).putString("host", host.getText().toString().trim())
+                .putInt("port", parsePort()).putString("user", user.getText().toString().trim())
+                .putString("pass", pass.getText().toString()).putString("extra", extra.getText().toString())
+                .putString("reboot", rebootCmd.getText().toString()).putBoolean("usb", usbBackup.isChecked()).apply();
+    }
+
+    private void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_LONG).show(); }
+}

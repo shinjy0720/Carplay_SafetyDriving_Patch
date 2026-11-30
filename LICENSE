@@ -1,0 +1,19 @@
+CarPlay 안내음 패처 (유선 + Wi-Fi OBD)
+
+This work is licensed under the Creative Commons
+Attribution-NonCommercial-ShareAlike 4.0 International License (CC BY-NC-SA 4.0).
+Full legal code: https://creativecommons.org/licenses/by-nc-sa/4.0/legalcode
+
+You may copy, modify and redistribute this work for noncommercial purposes only,
+provided you give appropriate credit and release derivative works under the same license.
+
+Based on the method described in:
+  "BMW EVO ID6: Restoring CarPlay Voice Guidance Without a Destination"
+  © 2026 PirouetteFlip, CC BY-NC-SA 4.0
+  https://github.com/PirouetteFlip/bmw-evo-id6-carplay-no-destination-voice
+
+Third-party component:
+  JSch (com.github.mwiede:jsch) — BSD-style license, https://github.com/mwiede/jsch
+
+THE WORK IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND. Modifying the head unit
+executable may leave the unit unable to boot. Use entirely at your own risk.

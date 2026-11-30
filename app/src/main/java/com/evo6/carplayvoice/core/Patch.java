@@ -1,0 +1,216 @@
+package com.evo6.carplayvoice.core;
+
+import java.io.ByteArrayOutputStream;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * 패치 대상 상수, 파일 분석, sed -n l 출력 해석.
+ * Android 의존성이 없어서 PC에서도 컴파일·테스트할 수 있다.
+ *
+ * 패치 방법 원문: PirouetteFlip, "BMW EVO ID6: Restoring CarPlay Voice Guidance Without a Destination"
+ * https://github.com/PirouetteFlip/bmw-evo-id6-carplay-no-destination-voice (CC BY-NC-SA 4.0)
+ */
+public final class Patch {
+    private Patch() {}
+
+    public static final String LIVE = "/opt/conn/bin/Connectivity";
+    public static final String ORIG = "/opt/conn/bin/Connectivity.orig";
+    public static final String NEW = "/opt/conn/bin/Connectivity.new";
+    public static final String RST = "/opt/conn/bin/Connectivity.rst";
+    public static final String MOUNT_DEV = "/fs/sda0";
+    public static final String USB_DIR = "/fs/usb0";
+    public static final String USB_BACKUP = "/fs/usb0/t_Connectivity.orig";
+    public static final String SHM_NOP = "/dev/shmem/t_nop";
+    public static final String SHM_PATCHED = "/dev/shmem/t_Conn_patched";
+    public static final String SHM_RESTORE = "/dev/shmem/t_restore";
+    public static final String SHM_RC = "/dev/shmem/t_swap_rc";
+
+    /** 원문에서 검증된 원본 (BMW F33 LCI, 7,529,956 바이트). */
+    public static final String KNOWN_SHA256 = "17a31d3cabfb4d1d3ae535d85d4e1999ef999d57de3face258401d4396641d5f";
+    public static final long KNOWN_SIZE = 7529956L;
+    public static final int KNOWN_BEQ_OFFSET = 0x4FC44C;
+
+    /** beq 앞뒤 20바이트. beq는 12번째 바이트부터 4바이트. */
+    public static final byte[] PATTERN_ORIG = hex("2c3093e5 33ff2fe1 000050e3 1900000a 243094e5");
+    public static final byte[] PATTERN_PATCHED = hex("2c3093e5 33ff2fe1 000050e3 0000a0e1 243094e5");
+    public static final byte[] BEQ = hex("1900000a");
+    public static final byte[] NOP = hex("0000a0e1");
+    public static final int BEQ_INDEX = 12;
+
+    public enum State { ORIGINAL, PATCHED, UNSUPPORTED, AMBIGUOUS, NOT_ELF }
+
+    public static final class Analysis {
+        public State state;
+        public long size;
+        public String sha256;
+        /** 20바이트 구간 시작 오프셋 (state가 ORIGINAL/PATCHED일 때). */
+        public int regionOffset = -1;
+        /** 원문과 SHA-256까지 같은 원본인지. */
+        public boolean knownOriginal;
+        public int origHits, patchedHits;
+
+        public int beqOffset() { return regionOffset + BEQ_INDEX; }
+        public int beqBlock() { return beqOffset() / 4; }
+        public int regionBlock() { return regionOffset / 4; }
+
+        public String describe() {
+            StringBuilder b = new StringBuilder();
+            b.append(String.format("크기 %,d 바이트 · SHA-256 %s…\n", size, sha256.substring(0, 16)));
+            switch (state) {
+                case ORIGINAL:
+                    b.append(String.format("원본 상태 (beq 19 00 00 0a) · 위치 0x%X (블록 %d)\n", beqOffset(), beqBlock()));
+                    b.append(knownOriginal ? "원문에서 검증된 원본과 SHA-256이 같습니다. 패치 가능합니다."
+                            : "원문과 SHA-256이 다른 펌웨어입니다. 패턴은 한 곳에서만 발견되었지만 검증되지 않은 조합입니다.");
+                    break;
+                case PATCHED:
+                    b.append(String.format("이미 패치된 상태 (nop 00 00 a0 e1) · 위치 0x%X", beqOffset()));
+                    break;
+                case AMBIGUOUS:
+                    b.append(String.format("패치 지점이 %d곳(원본 %d · 패치 %d)에서 발견되어 하나로 정할 수 없습니다. 지원하지 않습니다.",
+                            origHits + patchedHits, origHits, patchedHits));
+                    break;
+                case NOT_ELF:
+                    b.append("32비트 ARM ELF 실행 파일이 아닙니다. 파일을 잘못 받았을 수 있습니다.");
+                    break;
+                default:
+                    b.append("패치 대상 패턴을 찾지 못했습니다. 이 펌웨어는 지원하지 않습니다.");
+            }
+            return b.toString();
+        }
+    }
+
+    public static Analysis analyze(byte[] f) {
+        Analysis a = new Analysis();
+        a.size = f.length;
+        a.sha256 = sha256(f);
+        if (!isArmElf32(f)) { a.state = State.NOT_ELF; return a; }
+        List<Integer> o = findAll(f, PATTERN_ORIG);
+        List<Integer> p = findAll(f, PATTERN_PATCHED);
+        a.origHits = o.size();
+        a.patchedHits = p.size();
+        if (o.size() == 1 && p.isEmpty() && o.get(0) % 4 == 0) {
+            a.state = State.ORIGINAL;
+            a.regionOffset = o.get(0);
+            a.knownOriginal = KNOWN_SHA256.equals(a.sha256) && a.beqOffset() == KNOWN_BEQ_OFFSET;
+        } else if (p.size() == 1 && o.isEmpty() && p.get(0) % 4 == 0) {
+            a.state = State.PATCHED;
+            a.regionOffset = p.get(0);
+        } else if (o.size() + p.size() > 1) {
+            a.state = State.AMBIGUOUS;
+        } else {
+            a.state = State.UNSUPPORTED;
+        }
+        return a;
+    }
+
+    /** 원본에 4바이트 NOP을 적용한 사본. */
+    public static byte[] applyPatch(byte[] original, Analysis a) {
+        if (a.state != State.ORIGINAL) throw new IllegalStateException("원본 상태가 아닙니다");
+        byte[] out = original.clone();
+        System.arraycopy(NOP, 0, out, a.beqOffset(), 4);
+        return out;
+    }
+
+    public static boolean isArmElf32(byte[] f) {
+        return f.length > 0x14 && f[0] == 0x7f && f[1] == 'E' && f[2] == 'L' && f[3] == 'F'
+                && f[4] == 1 /* 32-bit */ && f[5] == 1 /* little endian */
+                && (f[0x12] & 0xff) == 0x28 && f[0x13] == 0 /* EM_ARM */;
+    }
+
+    public static List<Integer> findAll(byte[] h, byte[] n) {
+        List<Integer> r = new ArrayList<>();
+        outer:
+        for (int i = 0; i <= h.length - n.length; i++) {
+            for (int j = 0; j < n.length; j++) if (h[i + j] != n[j]) continue outer;
+            r.add(i);
+        }
+        return r;
+    }
+
+    public static String sha256(byte[] d) {
+        try {
+            byte[] h = MessageDigest.getInstance("SHA-256").digest(d);
+            return toHex(h);
+        } catch (Exception e) { throw new RuntimeException(e); }
+    }
+
+    public static byte[] hex(String s) {
+        s = s.replace(" ", "");
+        byte[] b = new byte[s.length() / 2];
+        for (int i = 0; i < b.length; i++) b[i] = (byte) Integer.parseInt(s.substring(2 * i, 2 * i + 2), 16);
+        return b;
+    }
+
+    public static String toHex(byte[] b) {
+        StringBuilder sb = new StringBuilder();
+        for (byte x : b) sb.append(String.format("%02x", x & 0xff));
+        return sb.toString();
+    }
+
+    public static String spacedHex(byte[] b) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < b.length; i++) { if (i > 0) sb.append(' '); sb.append(String.format("%02x", b[i] & 0xff)); }
+        return sb.toString();
+    }
+
+    /**
+     * POSIX sed 'l' 출력(\ooo 8진수, \\ \a \b \f \n \r \t \v, 줄 끝 '$', 긴 줄은 끝의 '\'로 접힘)을 바이트로 되돌린다.
+     * 마지막 줄에 개행이 없어도 sed는 '$'를 찍으므로 expectLen 만큼만 잘라 쓴다.
+     * @return 해석된 바이트, 길이가 모자라면 null
+     */
+    public static byte[] parseSedL(String out, int expectLen) {
+        ByteArrayOutputStream b = new ByteArrayOutputStream();
+        String[] lines = out.replace("\r", "").split("\n", -1);
+        for (String line : lines) {
+            if (line.isEmpty()) continue;
+            boolean eol = false, cont = false;
+            int end = line.length();
+            int i = 0;
+            while (i < end) {
+                char c = line.charAt(i);
+                if (c == '\\') {
+                    if (i == end - 1) { cont = true; i++; break; }
+                    char n = line.charAt(i + 1);
+                    if (n >= '0' && n <= '7') {
+                        if (i + 4 > end) return null;
+                        int v = Integer.parseInt(line.substring(i + 1, i + 4), 8);
+                        b.write(v);
+                        i += 4;
+                    } else {
+                        switch (n) {
+                            case '\\': b.write('\\'); break;
+                            case 'a': b.write(7); break;
+                            case 'b': b.write(8); break;
+                            case 'f': b.write(12); break;
+                            case 'n': b.write(10); break;
+                            case 'r': b.write(13); break;
+                            case 't': b.write(9); break;
+                            case 'v': b.write(11); break;
+                            default: b.write(n);
+                        }
+                        i += 2;
+                    }
+                } else if (c == '$' && i == end - 1) {
+                    eol = true; i++;
+                } else {
+                    b.write(c & 0xff); i++;
+                }
+            }
+            if (eol && !cont) b.write('\n');
+        }
+        byte[] r = b.toByteArray();
+        if (r.length < expectLen) return null;
+        byte[] t = new byte[expectLen];
+        System.arraycopy(r, 0, t, 0, expectLen);
+        return t;
+    }
+
+    public static boolean same(byte[] a, byte[] b) {
+        return a != null && b != null && java.util.Arrays.equals(a, b);
+    }
+
+    public static String latin1(byte[] b) { return new String(b, StandardCharsets.ISO_8859_1); }
+}

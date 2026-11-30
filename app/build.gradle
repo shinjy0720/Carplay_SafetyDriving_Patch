@@ -1,0 +1,64 @@
+plugins {
+    id 'com.android.application'
+}
+
+// GitHub Actions 실행 번호를 버전 코드로 써서, 새 빌드가 이전 빌드 위에 설치되도록 한다.
+def runNumber = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInteger()
+// 릴리스 서명 키는 GitHub Secrets 로만 받는다(저장소에 키를 올리지 않음). 없으면 디버그 키로 서명.
+def ksPath = System.getenv("SIGNING_KEYSTORE_PATH")
+
+android {
+    namespace 'com.evo6.carplayvoice'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'com.evo6.carplayvoice'
+        minSdk 26
+        targetSdk 34
+        versionCode runNumber
+        versionName "1.0.${runNumber}"
+    }
+
+    signingConfigs {
+        if (ksPath) {
+            release {
+                storeFile file(ksPath)
+                storePassword System.getenv("SIGNING_STORE_PASSWORD")
+                keyAlias System.getenv("SIGNING_KEY_ALIAS")
+                keyPassword System.getenv("SIGNING_KEY_PASSWORD")
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig ksPath ? signingConfigs.release : signingConfigs.debug
+        }
+    }
+
+    buildFeatures {
+        buildConfig true
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    packaging {
+        resources {
+            excludes += ['META-INF/versions/**', 'META-INF/LICENSE*', 'META-INF/NOTICE*']
+        }
+    }
+
+    lint {
+        abortOnError false
+        checkReleaseBuilds false
+    }
+}
+
+dependencies {
+    // SSH 클라이언트 (JSch 유지보수 포크)
+    implementation 'com.github.mwiede:jsch:0.2.16'
+}

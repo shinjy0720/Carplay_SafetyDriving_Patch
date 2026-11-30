@@ -1,0 +1,143 @@
+package com.evo6.carplayvoice;
+
+import android.content.Context;
+import android.net.ConnectivityManager;
+import android.net.LinkAddress;
+import android.net.LinkProperties;
+import android.net.Network;
+import android.net.NetworkCapabilities;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.Inet4Address;
+import java.net.InetSocketAddress;
+import java.net.Socket;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+
+/** 연결 방식(유선 이더넷 / Wi-Fi OBD / 기본 네트워크)별 네트워크 선택과 SSH 호스트 검색. */
+final class NetTools {
+    private NetTools() {}
+
+    static final int MODE_ETHERNET = 0;
+    static final int MODE_WIFI = 1;
+    static final int MODE_DEFAULT = 2;
+
+    /** 헤드유닛이 흔히 쓰는 링크로컬 대역. */
+    static final String HU_LINK_LOCAL_PREFIX = "169.254.199.";
+
+    interface ScanProgress { void done(int n, int total); }
+
+    /**
+     * 선택한 방식의 네트워크. 기본 네트워크 모드면 null(시스템 라우팅을 따름).
+     * Wi-Fi OBD 어댑터는 인터넷이 없어서 휴대폰이 모바일 데이터로 우회하려 하므로,
+     * 소켓을 이 네트워크에 직접 묶어야 어댑터로 나간다.
+     */
+    static Network find(Context c, int mode) {
+        if (mode == MODE_DEFAULT) return null;
+        ConnectivityManager cm = (ConnectivityManager) c.getSystemService(Context.CONNECTIVITY_SERVICE);
+        int t = mode == MODE_ETHERNET ? NetworkCapabilities.TRANSPORT_ETHERNET : NetworkCapabilities.TRANSPORT_WIFI;
+        for (Network n : cm.getAllNetworks()) {
+            NetworkCapabilities nc = cm.getNetworkCapabilities(n);
+            if (nc != null && nc.hasTransport(t)) return n;
+        }
+        return null;
+    }
+
+    /** 휴대폰이 그 네트워크에서 받은 IPv4 주소들. */
+    static List<String> ipv4(Context c, Network n) {
+        List<String> r = new ArrayList<>();
+        if (n == null) return r;
+        ConnectivityManager cm = (ConnectivityManager) c.getSystemService(Context.CONNECTIVITY_SERVICE);
+        LinkProperties lp = cm.getLinkProperties(n);
+        if (lp == null) return r;
+        for (LinkAddress la : lp.getLinkAddresses()) {
+            if (la.getAddress() instanceof Inet4Address) r.add(la.getAddress().getHostAddress());
+        }
+        return r;
+    }
+
+    static Socket open(Network n, String host, int port, int timeoutMs) throws IOException {
+        Socket s = n != null ? n.getSocketFactory().createSocket() : new Socket();
+        try {
+            s.connect(new InetSocketAddress(host, port), timeoutMs);
+        } catch (IOException e) {
+            try { s.close(); } catch (IOException ignored) {}
+            throw e;
+        }
+        s.setTcpNoDelay(true);
+        s.setKeepAlive(true);
+        return s;
+    }
+
+    static com.jcraft.jsch.SocketFactory jsch(final Network n, final int timeoutMs) {
+        return new com.jcraft.jsch.SocketFactory() {
+            @Override public Socket createSocket(String host, int port) throws IOException { return open(n, host, port, timeoutMs); }
+            @Override public InputStream getInputStream(Socket s) throws IOException { return s.getInputStream(); }
+            @Override public OutputStream getOutputStream(Socket s) throws IOException { return s.getOutputStream(); }
+        };
+    }
+
+    /** "192.168.16", "192.168.16.", "192.168.16.0/24" → "192.168.16." */
+    static String normalizePrefix(String p) {
+        p = p.trim();
+        if (p.isEmpty()) return null;
+        int slash = p.indexOf('/');
+        if (slash >= 0) p = p.substring(0, slash);
+        String[] parts = p.split("\\.");
+        if (parts.length < 3) return null;
+        for (int i = 0; i < 3; i++) {
+            try {
+                int v = Integer.parseInt(parts[i]);
+                if (v < 0 || v > 255) return null;
+            } catch (NumberFormatException e) { return null; }
+        }
+        return parts[0] + "." + parts[1] + "." + parts[2] + ".";
+    }
+
+    static List<String> prefixes(List<String> ownIps, String extra) {
+        Set<String> s = new LinkedHashSet<>();
+        for (String ip : ownIps) { String p = normalizePrefix(ip); if (p != null) s.add(p); }
+        s.add(HU_LINK_LOCAL_PREFIX);
+        if (extra != null) for (String e : extra.split("[,\\s]+")) { String p = normalizePrefix(e); if (p != null) s.add(p); }
+        return new ArrayList<>(s);
+    }
+
+    /** 각 대역 .1~.254 의 port 를 동시에 두드려 열린 호스트를 찾는다. */
+    static List<String> scan(final Network n, List<String> prefixes, List<String> exclude, final int port,
+                             final int timeoutMs, final ScanProgress prog) throws InterruptedException {
+        final List<String> hosts = new ArrayList<>();
+        for (String p : prefixes) for (int i = 1; i <= 254; i++) {
+            String h = p + i;
+            if (!exclude.contains(h)) hosts.add(h);
+        }
+        final List<String> open = Collections.synchronizedList(new ArrayList<String>());
+        final AtomicInteger done = new AtomicInteger();
+        ExecutorService ex = Executors.newFixedThreadPool(48);
+        for (final String h : hosts) {
+            ex.execute(() -> {
+                try { open(n, h, port, timeoutMs).close(); open.add(h); } catch (IOException ignored) {}
+                int d = done.incrementAndGet();
+                if (prog != null && (d % 32 == 0 || d == hosts.size())) prog.done(d, hosts.size());
+            });
+        }
+        ex.shutdown();
+        if (!ex.awaitTermination(5, TimeUnit.MINUTES)) ex.shutdownNow();
+        List<String> r = new ArrayList<>(open);
+        // 헤드유닛 대역을 먼저 시도
+        Collections.sort(r, (a, b) -> {
+            boolean la = a.startsWith(HU_LINK_LOCAL_PREFIX), lb = b.startsWith(HU_LINK_LOCAL_PREFIX);
+            if (la != lb) return la ? -1 : 1;
+            return a.compareTo(b);
+        });
+        return r;
+    }
+}

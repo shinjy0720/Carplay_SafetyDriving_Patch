@@ -1,0 +1,211 @@
+package com.evo6.carplayvoice.core;
+
+import com.jcraft.jsch.ChannelExec;
+import com.jcraft.jsch.JSch;
+import com.jcraft.jsch.JSchException;
+import com.jcraft.jsch.Session;
+import com.jcraft.jsch.SocketFactory;
+import com.jcraft.jsch.UIKeyboardInteractive;
+import com.jcraft.jsch.UserInfo;
+
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.util.Properties;
+
+/** 헤드유닛 SSH 세션. 명령 실행, 파일 받기(cat), 파일 보내기(cat >). */
+public final class HuShell {
+
+    public static final class Result {
+        public final int exit;
+        public final byte[] out;
+        public final String err;
+        public Result(int exit, byte[] out, String err) { this.exit = exit; this.out = out; this.err = err; }
+        public String text() { return Patch.latin1(out).trim(); }
+        public boolean ok() { return exit == 0; }
+    }
+
+    /** 연결이 끊긴 경우. 위험 구간에서는 상위에서 따로 처리한다. */
+    public static final class Disconnected extends IOException {
+        public Disconnected(String m, Throwable c) { super(m, c); }
+    }
+
+    public interface Progress { void bytes(long done, long total); }
+
+    /** 실제 명령 실행 계층. 앱은 SSH(JSch), 테스트는 로컬 셸을 쓴다. */
+    public interface Backend {
+        Result run(String cmd, byte[] stdin, Progress prog, long expectOut, long idleTimeoutMs) throws IOException;
+        boolean alive();
+        void close();
+    }
+
+    private final Backend be;
+    public final String host;
+
+    public HuShell(Backend be, String host) { this.be = be; this.host = host; }
+
+    public static HuShell connect(String host, int port, String user, final String pass,
+                                  SocketFactory sf, int timeoutMs) throws JSchException {
+        JSch jsch = new JSch();
+        Session s = jsch.getSession(user, host, port);
+        s.setPassword(pass);
+        s.setUserInfo(new PwInfo(pass));
+        Properties p = new Properties();
+        p.put("StrictHostKeyChecking", "no");
+        p.put("PreferredAuthentications", "password,keyboard-interactive");
+        // 헤드유닛 SSH 서버가 오래된 알고리즘만 지원할 수 있어 뒤쪽에 덧붙인다.
+        p.put("kex", JSch.getConfig("kex") + ",diffie-hellman-group14-sha1,diffie-hellman-group-exchange-sha1,diffie-hellman-group1-sha1");
+        p.put("server_host_key", JSch.getConfig("server_host_key") + ",ssh-rsa,ssh-dss");
+        String ciphers = ",aes128-cbc,aes192-cbc,aes256-cbc,3des-cbc";
+        p.put("cipher.s2c", JSch.getConfig("cipher.s2c") + ciphers);
+        p.put("cipher.c2s", JSch.getConfig("cipher.c2s") + ciphers);
+        p.put("mac.s2c", JSch.getConfig("mac.s2c") + ",hmac-sha1,hmac-md5");
+        p.put("mac.c2s", JSch.getConfig("mac.c2s") + ",hmac-sha1,hmac-md5");
+        s.setConfig(p);
+        if (sf != null) s.setSocketFactory(sf);
+        s.setServerAliveInterval(5000);
+        s.setServerAliveCountMax(4);
+        s.connect(timeoutMs);
+        s.setTimeout(30000);
+        return new HuShell(new JschBackend(s), host);
+    }
+
+    public boolean alive() { return be.alive(); }
+
+    public void close() { try { be.close(); } catch (Exception ignored) {} }
+
+    public Result exec(String cmd) throws IOException { return exec(cmd, null, null, 0, 60000); }
+
+    public Result exec(String cmd, long idleTimeoutMs) throws IOException { return exec(cmd, null, null, 0, idleTimeoutMs); }
+
+    /**
+     * @param stdin 보낼 데이터(없으면 null). 다 보내면 EOF를 보낸다.
+     * @param expectOut 받을 것으로 예상되는 크기(진행률 표시용, 0이면 모름)
+     * @param idleTimeoutMs 이 시간 동안 아무 데이터도 오가지 않으면 실패
+     */
+    public Result exec(String cmd, byte[] stdin, Progress prog, long expectOut, long idleTimeoutMs) throws IOException {
+        return be.run(cmd, stdin, prog, expectOut, idleTimeoutMs);
+    }
+
+    private static final class JschBackend implements Backend {
+    private final Session session;
+    JschBackend(Session s) { session = s; }
+    public boolean alive() { return session.isConnected(); }
+    public void close() { session.disconnect(); }
+    public Result run(String cmd, byte[] stdin, Progress prog, long expectOut, long idleTimeoutMs) throws IOException {
+        if (!session.isConnected()) throw new Disconnected("헤드유닛에 연결되어 있지 않습니다.", null);
+        ChannelExec ch = null;
+        try {
+            ch = (ChannelExec) session.openChannel("exec");
+            ch.setCommand(cmd);
+            ByteArrayOutputStream err = new ByteArrayOutputStream();
+            ch.setErrStream(err);
+            InputStream in = ch.getInputStream();
+            OutputStream os = stdin != null ? ch.getOutputStream() : null;
+            ch.connect(15000);
+            if (stdin != null) {
+                int off = 0;
+                while (off < stdin.length) {
+                    int n = Math.min(32768, stdin.length - off);
+                    os.write(stdin, off, n);
+                    off += n;
+                    if (prog != null) prog.bytes(off, stdin.length);
+                }
+                os.flush();
+                os.close();
+            }
+            ByteArrayOutputStream out = new ByteArrayOutputStream(expectOut > 0 ? (int) expectOut + 64 : 1024);
+            byte[] buf = new byte[32768];
+            long last = System.currentTimeMillis();
+            while (true) {
+                boolean got = false;
+                while (in.available() > 0) {
+                    int n = in.read(buf);
+                    if (n < 0) break;
+                    out.write(buf, 0, n);
+                    got = true;
+                    if (prog != null && expectOut > 0) prog.bytes(out.size(), expectOut);
+                }
+                if (got) last = System.currentTimeMillis();
+                if (ch.isClosed()) {
+                    if (in.available() > 0) continue;
+                    break;
+                }
+                if (!session.isConnected()) throw new Disconnected("명령 도중 연결이 끊겼습니다.", null);
+                if (System.currentTimeMillis() - last > idleTimeoutMs) throw new IOException("시간 초과: " + shortCmd(cmd));
+                try { Thread.sleep(got ? 1 : 20); } catch (InterruptedException e) { throw new IOException("중단됨", e); }
+            }
+            return new Result(ch.getExitStatus(), out.toByteArray(), err.toString("ISO-8859-1").trim());
+        } catch (JSchException e) {
+            if (!session.isConnected()) throw new Disconnected("연결이 끊겼습니다: " + e.getMessage(), e);
+            throw new IOException("통신 오류: " + e.getMessage(), e);
+        } catch (IOException e) {
+            if (e instanceof Disconnected) throw e;
+            if (!session.isConnected()) throw new Disconnected("연결이 끊겼습니다: " + e.getMessage(), e);
+            throw e;
+        } finally {
+            if (ch != null) ch.disconnect();
+        }
+    }
+    }
+
+    /** 파일 전체를 cat 으로 받는다. 크기가 맞지 않으면 실패. */
+    public byte[] download(String path, long expectSize, Progress prog) throws IOException {
+        Result r = exec("cat " + q(path), null, prog, expectSize, 30000);
+        if (!r.ok()) throw new IOException("파일 읽기 실패: " + path + " (" + r.err + ")");
+        if (expectSize > 0 && r.out.length != expectSize)
+            throw new IOException(String.format("전송 크기 불일치: %s 받은 %,d / 예상 %,d 바이트", path, r.out.length, expectSize));
+        return r.out;
+    }
+
+    /** 휴대폰의 데이터를 cat > path 로 보낸다. */
+    public void upload(String path, byte[] data, Progress prog) throws IOException {
+        Result r = exec("cat > " + q(path), data, prog, 0, 30000);
+        if (!r.ok()) throw new IOException("파일 쓰기 실패: " + path + " (" + r.err + ")");
+    }
+
+    /** ls -l 의 크기. 파일이 없으면 -1. */
+    public long size(String path) throws IOException {
+        Result r = exec("ls -l " + q(path) + " 2>/dev/null");
+        if (!r.ok()) return -1;
+        String[] f = r.text().split("\\s+");
+        if (f.length >= 5) {
+            try { return Long.parseLong(f[4]); } catch (NumberFormatException ignored) {}
+        }
+        for (String t : f) if (t.matches("\\d{4,}")) return Long.parseLong(t);
+        throw new IOException("파일 크기를 읽을 수 없습니다: " + r.text());
+    }
+
+    public boolean exists(String path) throws IOException {
+        return exec("ls " + q(path) + " >/dev/null 2>&1").ok();
+    }
+
+    /** dd + sed -n l 로 4바이트 블록 단위 구간을 읽는다 (헤드유닛에 od/hexdump 가 없다). */
+    public byte[] readBlocks(String path, int skipBlocks, int count) throws IOException {
+        Result r = exec("dd if=" + q(path) + " bs=4 skip=" + skipBlocks + " count=" + count + " 2>/dev/null | sed -n l");
+        byte[] b = Patch.parseSedL(Patch.latin1(r.out), count * 4);
+        if (b == null) throw new IOException("바이트를 읽을 수 없습니다: " + r.text());
+        return b;
+    }
+
+    static String q(String s) { return "'" + s.replace("'", "'\\''") + "'"; }
+
+    private static String shortCmd(String c) { return c.length() > 60 ? c.substring(0, 60) + "…" : c; }
+
+    private static final class PwInfo implements UserInfo, UIKeyboardInteractive {
+        private final String pw;
+        PwInfo(String pw) { this.pw = pw; }
+        public String getPassphrase() { return null; }
+        public String getPassword() { return pw; }
+        public boolean promptPassword(String m) { return true; }
+        public boolean promptPassphrase(String m) { return false; }
+        public boolean promptYesNo(String m) { return true; }
+        public void showMessage(String m) {}
+        public String[] promptKeyboardInteractive(String d, String n, String i, String[] prompt, boolean[] echo) {
+            String[] r = new String[prompt.length];
+            for (int k = 0; k < r.length; k++) r[k] = pw;
+            return r;
+        }
+    }
+}
