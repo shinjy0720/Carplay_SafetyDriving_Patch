@@ -456,24 +456,14 @@ public class MainActivity extends Activity implements Engine.Ui {
                 }
                 List<String> hosts = new ArrayList<>(found.keySet());
                 hosts.removeAll(candidates);
-                // BMW 진단 포트(6801)도 응답하는 주소가 차량 쪽이다. 그런 주소가 하나면 바로 그 주소로 간다.
+                // BMW 진단 포트(6801)에도 응답하는 주소(차량 쪽)를 앞에 두어 먼저 로그인 시도한다.
                 List<String> car = new ArrayList<>();
                 for (String x : hosts) if (found.get(x).bmwDiag && !NetTools.looksLikeOtherDevice(found.get(x).banner)) car.add(x);
-                if (!h.isEmpty() || hosts.size() <= 1) {
-                    candidates.addAll(hosts);
-                } else if (car.size() == 1) {
-                    log(car.get(0) + " — BMW 진단 포트(6801)도 응답합니다. 헤드유닛으로 보고 접속합니다.");
-                    candidates.add(car.get(0));
-                } else {
-                    // 여러 대가 보이면 비밀번호를 아무 기기에나 보내지 않도록 사용자가 고른다.
-                    hosts.removeAll(car);
-                    hosts.addAll(0, car);
-                    String[] labels = new String[hosts.size()];
-                    for (int i = 0; i < labels.length; i++) labels[i] = hosts.get(i) + "\n" + hostLabel(found.get(hosts.get(i)));
-                    int pick = choose("SSH 응답 기기가 " + labels.length + "대입니다. 헤드유닛을 골라 주세요.", labels);
-                    if (pick < 0) throw new Engine.Abort("연결을 취소했습니다.");
-                    candidates.add(hosts.get(pick));
-                }
+                hosts.removeAll(car);
+                hosts.addAll(0, car);
+                // 원본과 동일: 고르게 하지 않고, 각 노드에 자동 로그인해 보고
+                // Connectivity 파일이 있는 노드로 아래 루프가 알아서 연결한다.
+                candidates.addAll(hosts);
             }
             if (candidates.isEmpty())
                 throw new Engine.Abort("SSH 응답 호스트를 찾지 못했습니다. " + (m == NetTools.MODE_WIFI
@@ -710,16 +700,6 @@ public class MainActivity extends Activity implements Engine.Ui {
         });
     }
 
-    /** 목록에서 하나를 고른다. 작업 스레드에서 호출. 취소하면 -1. */
-    private int choose(final String title, final String[] items) {
-        final int[] r = {-1};
-        final CountDownLatch latch = new CountDownLatch(1);
-        main.post(() -> new AlertDialog.Builder(this).setTitle(title).setCancelable(false)
-                .setItems(items, (d, w) -> { r[0] = w; latch.countDown(); })
-                .setNegativeButton("취소", (d, w) -> latch.countDown()).show());
-        try { latch.await(); } catch (InterruptedException e) { return -1; }
-        return r[0];
-    }
 
     @Override
     public boolean confirm(final String message) {
