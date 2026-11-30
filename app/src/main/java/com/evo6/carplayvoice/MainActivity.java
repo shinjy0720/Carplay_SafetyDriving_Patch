@@ -409,9 +409,30 @@ public class MainActivity extends Activity implements Engine.Ui {
                 List<String> pre = NetTools.prefixes(mine, ex);
                 step("HU 검색 중");
                 log("검색 대역: " + String.join("0/24, ", pre) + "0/24 · 포트 " + pt);
-                List<String> found = NetTools.scan(n, pre, mine, pt, scanTimeout, (d, t) -> progress("HU 검색 중", d, t));
-                log(found.isEmpty() ? "SSH 응답 호스트를 찾지 못했습니다." : "SSH 응답 호스트: " + String.join(", ", found));
-                for (String f : found) if (!candidates.contains(f)) candidates.add(f);
+                java.util.LinkedHashMap<String, String> found = NetTools.scan(n, pre, mine, pt, scanTimeout, (d, t) -> progress("HU 검색 중", d, t));
+                if (found.isEmpty()) log("SSH 응답 호스트를 찾지 못했습니다.");
+                else {
+                    log("SSH 응답 호스트 " + found.size() + "개:");
+                    for (java.util.Map.Entry<String, String> e : found.entrySet())
+                        log("  " + e.getKey() + "  " + (e.getValue().isEmpty() ? "(식별 문자열 없음)" : e.getValue())
+                                + (NetTools.looksLikeOtherDevice(e.getValue()) ? "  ← 일반 PC/NAS로 보임" : ""));
+                }
+                List<String> hosts = new ArrayList<>(found.keySet());
+                hosts.removeAll(candidates);
+                if (!h.isEmpty() || hosts.size() <= 1) {
+                    candidates.addAll(hosts);
+                } else {
+                    // 여러 대가 보이면 비밀번호를 아무 기기에나 보내지 않도록 사용자가 고른다.
+                    String[] labels = new String[hosts.size()];
+                    for (int i = 0; i < labels.length; i++) {
+                        String b = found.get(hosts.get(i));
+                        labels[i] = hosts.get(i) + "\n" + (b.isEmpty() ? "(식별 문자열 없음)" : b)
+                                + (NetTools.looksLikeOtherDevice(b) ? "  · 일반 PC/NAS로 보임" : "");
+                    }
+                    int pick = choose("SSH 응답 기기가 " + labels.length + "대입니다. 헤드유닛을 골라 주세요.\n(휴대폰이 집·사무실 Wi-Fi에 붙어 있으면 다른 기기들이 보입니다.)", labels);
+                    if (pick < 0) throw new Engine.Abort("연결을 취소했습니다.");
+                    candidates.add(hosts.get(pick));
+                }
             }
             if (candidates.isEmpty())
                 throw new Engine.Abort("SSH 응답 호스트를 찾지 못했습니다. " + (m == NetTools.MODE_WIFI
@@ -439,7 +460,8 @@ public class MainActivity extends Activity implements Engine.Ui {
                 log(c + " — Connectivity 없음(omap 노드 아님).");
                 s.close();
             }
-            throw new Engine.Abort(sawSsh ? "SSH 노드는 찾았지만 Connectivity 파일이 있는 노드를 찾지 못했습니다. 계정·비밀번호가 맞는지 확인해 주세요."
+            throw new Engine.Abort(sawSsh ? "SSH 노드는 찾았지만 Connectivity 파일이 있는 노드를 찾지 못했습니다. 계정·비밀번호가 맞는지, 고른 기기가 헤드유닛이 맞는지 확인해 주세요."
+                    + (m == NetTools.MODE_WIFI ? "\n\n휴대폰이 Wi-Fi OBD 어댑터가 아닌 집·사무실 Wi-Fi에 연결되어 있으면 헤드유닛이 보이지 않습니다." : "")
                     : "SSH 접속에 실패했습니다. 로그를 확인해 주세요.");
         });
     }
@@ -627,6 +649,17 @@ public class MainActivity extends Activity implements Engine.Ui {
             progLabel.setText(total > 1000 ? String.format(Locale.KOREA, "%s %,d / %,d", label, done, total)
                     : String.format(Locale.KOREA, "%s %d / %d", label, done, total));
         });
+    }
+
+    /** 목록에서 하나를 고른다. 작업 스레드에서 호출. 취소하면 -1. */
+    private int choose(final String title, final String[] items) {
+        final int[] r = {-1};
+        final CountDownLatch latch = new CountDownLatch(1);
+        main.post(() -> new AlertDialog.Builder(this).setTitle(title).setCancelable(false)
+                .setItems(items, (d, w) -> { r[0] = w; latch.countDown(); })
+                .setNegativeButton("취소", (d, w) -> latch.countDown()).show());
+        try { latch.await(); } catch (InterruptedException e) { return -1; }
+        return r[0];
     }
 
     @Override

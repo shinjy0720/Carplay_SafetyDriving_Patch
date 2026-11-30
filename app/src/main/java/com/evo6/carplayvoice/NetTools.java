@@ -15,7 +15,10 @@ import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
@@ -111,33 +114,71 @@ final class NetTools {
         return new ArrayList<>(s);
     }
 
-    /** 각 대역 .1~.254 의 port 를 동시에 두드려 열린 호스트를 찾는다. */
-    static List<String> scan(final Network n, List<String> prefixes, List<String> exclude, final int port,
-                             final int timeoutMs, final ScanProgress prog) throws InterruptedException {
+    /** SSH 서버가 접속 직후 보내는 식별 문자열(예: SSH-2.0-OpenSSH_8.4). 못 읽으면 빈 문자열. */
+    static String banner(Socket s, int timeoutMs) {
+        try {
+            s.setSoTimeout(timeoutMs);
+            InputStream in = s.getInputStream();
+            StringBuilder b = new StringBuilder();
+            int c;
+            while (b.length() < 200 && (c = in.read()) >= 0) {
+                if (c == '\n') break;
+                if (c >= 0x20 && c < 0x7f) b.append((char) c);
+            }
+            return b.toString().trim();
+        } catch (IOException e) {
+            return "";
+        }
+    }
+
+    /**
+     * 각 대역 .1~.254 의 port 를 동시에 두드려 열린 호스트와 그 SSH 식별 문자열을 찾는다.
+     * 헤드유닛 대역(169.254.199.x)을 앞에 둔다.
+     */
+    static LinkedHashMap<String, String> scan(final Network n, List<String> prefixes, List<String> exclude, final int port,
+                                              final int timeoutMs, final ScanProgress prog) throws InterruptedException {
         final List<String> hosts = new ArrayList<>();
         for (String p : prefixes) for (int i = 1; i <= 254; i++) {
             String h = p + i;
             if (!exclude.contains(h)) hosts.add(h);
         }
-        final List<String> open = Collections.synchronizedList(new ArrayList<String>());
+        final Map<String, String> open = new ConcurrentHashMap<>();
         final AtomicInteger done = new AtomicInteger();
         ExecutorService ex = Executors.newFixedThreadPool(48);
         for (final String h : hosts) {
             ex.execute(() -> {
-                try { open(n, h, port, timeoutMs).close(); open.add(h); } catch (IOException ignored) {}
+                try (Socket s = open(n, h, port, timeoutMs)) {
+                    open.put(h, banner(s, Math.max(1500, timeoutMs * 2)));
+                } catch (IOException ignored) {}
                 int d = done.incrementAndGet();
                 if (prog != null && (d % 32 == 0 || d == hosts.size())) prog.done(d, hosts.size());
             });
         }
         ex.shutdown();
         if (!ex.awaitTermination(5, TimeUnit.MINUTES)) ex.shutdownNow();
-        List<String> r = new ArrayList<>(open);
-        // 헤드유닛 대역을 먼저 시도
-        Collections.sort(r, (a, b) -> {
+        List<String> keys = new ArrayList<>(open.keySet());
+        Collections.sort(keys, (a, b) -> {
             boolean la = a.startsWith(HU_LINK_LOCAL_PREFIX), lb = b.startsWith(HU_LINK_LOCAL_PREFIX);
             if (la != lb) return la ? -1 : 1;
-            return a.compareTo(b);
+            return ipKey(a) - ipKey(b) < 0 ? -1 : (ipKey(a) == ipKey(b) ? 0 : 1);
         });
+        LinkedHashMap<String, String> r = new LinkedHashMap<>();
+        for (String k : keys) r.put(k, open.get(k));
         return r;
+    }
+
+    private static long ipKey(String ip) {
+        long v = 0;
+        for (String p : ip.split("\\.")) {
+            try { v = v * 256 + Integer.parseInt(p); } catch (NumberFormatException e) { v = v * 256; }
+        }
+        return v;
+    }
+
+    /** 일반 PC·NAS·공유기에서 흔히 보이는 식별 문자열이면 true (헤드유닛일 가능성이 낮음). */
+    static boolean looksLikeOtherDevice(String banner) {
+        String b = banner.toLowerCase(java.util.Locale.ROOT);
+        return b.contains("ubuntu") || b.contains("debian") || b.contains("raspbian") || b.contains("synology")
+                || b.contains("windows") || b.contains("freebsd") || b.contains("openwrt");
     }
 }
