@@ -251,7 +251,7 @@ public class MainActivity extends Activity implements Engine.Ui {
         host = field(p, "헤드유닛 IP (비우면 자동 검색)", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
         port = field(p, "포트 (기본 22)", InputType.TYPE_CLASS_NUMBER);
         user = field(p, "계정 (예: root)", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-        pass = field(p, "비밀번호 (없으면 비워 둠)", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        pass = field(p, "비밀번호 (헤드유닛은 보통 비워 둠)", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
         extra = field(p, "추가 검색 대역 (선택, 예: 192.168.16.)", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
 
         LinearLayout row = new LinearLayout(this);
@@ -518,7 +518,8 @@ public class MainActivity extends Activity implements Engine.Ui {
     private static String explain(JSchException e) {
         String m = String.valueOf(e.getMessage());
         String l = m.toLowerCase(Locale.ROOT);
-        if (l.contains("auth")) return "로그인 거절(" + m + "). 계정·비밀번호를 확인해 주세요. 틀린 비밀번호를 반복하면 잠시 막힐 수 있으니 10~20초 뒤 다시 시도해 주세요.";
+        if (l.contains("auth")) return "로그인 거절(" + m + "). 이 기기가 헤드유닛이 맞는지 확인해 주세요. 헤드유닛은 보통 계정 root, 비밀번호 없음으로 들어갑니다. "
+                + "비밀번호를 넣었다면 비우고 다시 해 보세요. 키로만 받는다면 'SSH 키'에서 앱 공개키를 등록하거나 개인키를 가져오세요.";
         if (l.contains("algorithm negotiation") || l.contains("no matching"))
             return "헤드유닛 SSH 서버의 암호 방식과 맞지 않습니다. 로그 전문을 이슈로 보내 주세요: " + m;
         if (l.contains("timeout") || l.contains("timed out") || l.contains("refused") || l.contains("unreachable"))

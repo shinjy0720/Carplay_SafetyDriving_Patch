@@ -59,11 +59,18 @@ public final class HuShell {
             for (byte[] k : privateKeys) jsch.addIdentity("key" + (i++), k.clone(), null, null);
         }
         Session s = jsch.getSession(user, host, port);
-        s.setPassword(pass);
-        s.setUserInfo(new PwInfo(pass));
+        // 비밀번호는 실제로 입력했을 때만 쓴다. 빈 문자열을 password 인증으로 보내면
+        // 자격증명 없이 받는(none) 헤드유닛에서 오히려 거절되므로, 그럴 땐 none 인증을 쓴다.
+        boolean havePass = pass != null && !pass.isEmpty();
+        if (havePass) { s.setPassword(pass); s.setUserInfo(new PwInfo(pass)); }
         Properties p = new Properties();
         p.put("StrictHostKeyChecking", "no");
-        p.put("PreferredAuthentications", "publickey,password,keyboard-interactive");
+        // none(자격증명 없이) → 키 → 키보드 → 비밀번호 순으로 시도한다.
+        // 많은 QNX 헤드유닛은 root 로그인에 비밀번호를 요구하지 않아 none 으로 들어간다.
+        p.put("PreferredAuthentications", havePass
+                ? "none,publickey,keyboard-interactive,password"
+                : "none,publickey,keyboard-interactive");
+        p.put("enable_auth_none", "yes");
         // 오래된 SSH 서버는 RSA 키 서명에 ssh-rsa(SHA-1)만 받는다.
         p.put("PubkeyAcceptedAlgorithms", JSch.getConfig("PubkeyAcceptedAlgorithms") + ",ssh-rsa");
         // 헤드유닛 SSH 서버가 오래된 알고리즘만 지원할 수 있어 뒤쪽에 덧붙인다.
