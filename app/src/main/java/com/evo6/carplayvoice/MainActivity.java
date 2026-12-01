@@ -123,9 +123,11 @@ public class MainActivity extends Activity implements Engine.Ui {
         root.setOrientation(LinearLayout.VERTICAL);
 
         status = new TextView(this);
-        status.setPadding(dp(16), dp(10), dp(16), dp(6));
-        status.setTextSize(15);
-        root.addView(status);
+        status.setPadding(dp(16), dp(12), dp(16), dp(12));
+        status.setTextSize(16);
+        status.setTypeface(Typeface.DEFAULT_BOLD);
+        status.setGravity(Gravity.CENTER);
+        root.addView(status, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         setConnected(false);
 
         HorizontalScrollView hs = new HorizontalScrollView(this);
@@ -565,8 +567,9 @@ public class MainActivity extends Activity implements Engine.Ui {
     }
 
     private void setConnected(boolean c) {
-        status.setText(c ? "● 연결됨" : "● 연결 안 됨");
-        status.setTextColor(c ? 0xFF0B7A4B : 0xFF888888);
+        status.setText(c ? "연결됨" : "연결 안 됨");
+        status.setTextColor(0xFFFFFFFF);
+        status.setBackgroundColor(c ? 0xFF1E8E3E : 0xFFD32F2F); // 초록 / 빨강 전체 바
     }
 
     // ------------------------------------------------------------------ 백업 · 복원
