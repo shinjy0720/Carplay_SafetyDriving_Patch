@@ -45,9 +45,13 @@ public final class Engine {
         backupDir.mkdirs();
     }
 
+    // 이번 연결에서 패치(교체)를 시도했는지. 교체 후에는 재부팅 전 파일 검증을 한다(반쪽 패치 방지).
+    public boolean patchStarted;
+
     public void attach(HuShell s) {
         if (sh != null && sh != s) sh.close();
         sh = s;
+        patchStarted = false;
     }
 
     public void detach() { if (sh != null) sh.close(); sh = null; }
@@ -171,6 +175,7 @@ public final class Engine {
         }
 
         ui.step("원본 보관(.orig) · 교체");
+        patchStarted = true;  // 여기부터 라이브 파일이 바뀔 수 있음 → 재부팅 전 검증 필요
         int rc;
         try {
             rc = s.exec(swapScript(), 120000).exit;
@@ -296,15 +301,23 @@ public final class Engine {
         detach();
     }
 
-    /** SSH로 헤드유닛을 재시작한다(유선·WiFi OBD 어느 연결이든 동작). 재시작이 시작되면 true. */
-    public boolean rebootViaSsh() throws Exception {
+    /**
+     * SSH로 헤드유닛을 재시작한다(유선·WiFi OBD 어느 연결이든 동작). 재시작이 시작되면 true.
+     * verify=true면 재부팅 전에 라이브 파일을 받아 온전한지 확인한다(패치 후 반쪽 패치 방지).
+     * 패치를 하지 않고 재부팅만 할 때는 verify=false로 진단 없이 바로 재부팅한다.
+     */
+    public boolean rebootViaSsh(boolean verify) throws Exception {
         HuShell s = need();
-        ui.step("재부팅 전 파일 확인");
-        long l = s.size(LIVE);
-        Analysis a = l > 0 ? Patch.analyze(s.download(LIVE, l, prog("라이브 파일 확인 중"))) : null;
-        if (a == null || (a.state != State.ORIGINAL && a.state != State.PATCHED))
-            throw new Abort("Connectivity 상태가 온전하지 않아 재부팅을 막았습니다. '복원'에서 원본을 복원하신 뒤 재부팅해 주세요.");
-        ui.log(a.state == State.PATCHED ? "라이브 파일은 패치된 상태로 온전합니다." : "라이브 파일은 원본 상태입니다.");
+        if (verify) {
+            ui.step("재부팅 전 파일 확인");
+            long l = s.size(LIVE);
+            Analysis a = l > 0 ? Patch.analyze(s.download(LIVE, l, prog("라이브 파일 확인 중"))) : null;
+            if (a == null || (a.state != State.ORIGINAL && a.state != State.PATCHED))
+                throw new Abort("Connectivity 상태가 온전하지 않아 재부팅을 막았습니다. '복원'에서 원본을 복원하신 뒤 재부팅해 주세요.");
+            ui.log(a.state == State.PATCHED ? "라이브 파일은 패치된 상태로 온전합니다." : "라이브 파일은 원본 상태입니다.");
+        } else {
+            ui.log("진단 없이 재부팅만 진행합니다.");
+        }
         // NBT Evo(MINI)의 애플리케이션 리셋. 빌드에 따라 위치가 달라 알려진 경로를 차례로 시도한다.
         String[] cmds = {
             "on -f hu-jacinto /opt/car/bin/OnOffDSICommander appreset",

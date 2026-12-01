@@ -532,7 +532,7 @@ public class DesktopMain implements Engine.Ui {
         if (!acked()) return;
         if (!confirm("헤드유닛을 재시작합니다.\n주차·시동(ACC) ON, 다른 진단/코딩 도구 미연결 상태에서 진행하세요. 계속할까요?")) return;
         runJob("재부팅", () -> {
-            boolean done = engine.rebootViaSsh();       // 1) SSH 재부팅
+            boolean done = engine.rebootViaSsh(engine.patchStarted);  // 1) SSH 재부팅 (패치했으면 검증, 아니면 바로)
             if (!done) {
                 log("SSH 재부팅이 안 돼 ECU 리셋(6801)을 시도합니다.");
                 String ip = host.getText().trim();
