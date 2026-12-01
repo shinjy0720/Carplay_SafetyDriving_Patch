@@ -378,7 +378,9 @@ public class MainActivity extends Activity implements Engine.Ui {
         extra = field(c3, "추가 검색 대역 (선택, 예: 192.168.16.)", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
-        c3.addView(row);
+        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        rlp.topMargin = dp(16);
+        c3.addView(row, rlp);
         action(row, "연결", v -> connect(false));
         action(row, "자동 검색", v -> connect(true));
         action(row, "연결 끊기", v -> run("연결 끊기", () -> { engine.detach(); log("연결을 끊었습니다."); }));
