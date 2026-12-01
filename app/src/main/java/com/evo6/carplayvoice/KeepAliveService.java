@@ -31,7 +31,7 @@ public class KeepAliveService extends Service {
         } else {
             nb = new Notification.Builder(this);
         }
-        Notification n = nb.setContentTitle("안내음 패처 작업 중 — 앱을 닫지 마세요")
+        Notification n = nb.setContentTitle("MINI 카플레이 안심주행 패치 — 작업 중, 앱을 닫지 마세요")
                 .setSmallIcon(android.R.drawable.stat_sys_upload)
                 .setOngoing(true)
                 .build();

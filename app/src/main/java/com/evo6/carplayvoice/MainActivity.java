@@ -92,7 +92,7 @@ public class MainActivity extends Activity implements Engine.Ui {
         setContentView(buildUi());
         loadPrefs();
         showPage(0);
-        log("CarPlay 무목적지 안내음 패처 v" + BuildConfig.VERSION_NAME + " 시작");
+        log("MINI 카플레이 안심주행 패치 v" + BuildConfig.VERSION_NAME + " 시작");
         log("백업 폴더: " + dir.getAbsolutePath());
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 1);

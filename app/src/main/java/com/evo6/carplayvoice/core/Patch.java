@@ -33,12 +33,33 @@ public final class Patch {
     public static final long KNOWN_SIZE = 7529956L;
     public static final int KNOWN_BEQ_OFFSET = 0x4FC44C;
 
-    /** beq 앞뒤 20바이트. beq는 12번째 바이트부터 4바이트. */
-    public static final byte[] PATTERN_ORIG = hex("2c3093e5 33ff2fe1 000050e3 1900000a 243094e5");
-    public static final byte[] PATTERN_PATCHED = hex("2c3093e5 33ff2fe1 000050e3 0000a0e1 243094e5");
     public static final byte[] BEQ = hex("1900000a");
     public static final byte[] NOP = hex("0000a0e1");
     public static final int BEQ_INDEX = 12;
+
+    /** 펌웨어별 서명(beq 앞뒤 20바이트). 새 펌웨어 패턴이 모이면 여기에 한 줄씩 추가한다. */
+    public static final class Signature {
+        public final String name;
+        public final byte[] orig;     // 20바이트 원본 패턴
+        public final byte[] patched;  // 같은 구간, beq가 NOP으로 바뀐 패턴
+        public final int beqIndex;    // 구간 내 beq 위치
+        Signature(String name, String origHex, int beqIndex) {
+            this.name = name;
+            this.orig = hex(origHex);
+            this.beqIndex = beqIndex;
+            this.patched = orig.clone();
+            System.arraycopy(NOP, 0, this.patched, beqIndex, 4);
+        }
+    }
+
+    /** 알려진 서명 목록. 다른 펌웨어의 20바이트 패턴을 확인하면 여기에 추가만 하면 된다. */
+    public static final Signature[] SIGNATURES = {
+        new Signature("EVO ID6 (F33 LCI 계열)", "2c3093e5 33ff2fe1 000050e3 1900000a 243094e5", 12),
+    };
+
+    /** 하위호환: 기본 서명의 20바이트 패턴. */
+    public static final byte[] PATTERN_ORIG = SIGNATURES[0].orig;
+    public static final byte[] PATTERN_PATCHED = SIGNATURES[0].patched;
 
     public enum State { ORIGINAL, PATCHED, UNSUPPORTED, AMBIGUOUS, NOT_ELF }
 
@@ -51,10 +72,15 @@ public final class Patch {
         /** 원문과 SHA-256까지 같은 원본인지. */
         public boolean knownOriginal;
         public int origHits, patchedHits;
+        /** 매칭된 서명 (ORIGINAL/PATCHED일 때). */
+        public Signature sig;
 
-        public int beqOffset() { return regionOffset + BEQ_INDEX; }
+        int beqIdx() { return sig != null ? sig.beqIndex : BEQ_INDEX; }
+        public int beqOffset() { return regionOffset + beqIdx(); }
         public int beqBlock() { return beqOffset() / 4; }
         public int regionBlock() { return regionOffset / 4; }
+        public byte[] patternOrig() { return sig != null ? sig.orig : PATTERN_ORIG; }
+        public byte[] patternPatched() { return sig != null ? sig.patched : PATTERN_PATCHED; }
 
         public String describe() {
             StringBuilder b = new StringBuilder();
@@ -63,7 +89,8 @@ public final class Patch {
                 case ORIGINAL:
                     b.append(String.format("원본 상태 (beq 19 00 00 0a) · 위치 0x%X (블록 %d)\n", beqOffset(), beqBlock()));
                     b.append(knownOriginal ? "원문에서 검증된 원본과 SHA-256이 같습니다. 패치 가능합니다."
-                            : "원문과 SHA-256이 다른 펌웨어입니다. 패턴은 한 곳에서만 발견되었지만 검증되지 않은 조합입니다.");
+                            : "원문과 SHA-256이 다른 펌웨어입니다. 서명 \"" + (sig != null ? sig.name : "?")
+                              + "\"이(가) 한 곳에서만 발견되었지만 검증되지 않은 조합입니다.");
                     break;
                 case PATCHED:
                     b.append(String.format("이미 패치된 상태 (nop 00 00 a0 e1) · 위치 0x%X", beqOffset()));
@@ -76,7 +103,7 @@ public final class Patch {
                     b.append("32비트 ARM ELF 실행 파일이 아닙니다. 파일을 잘못 받았을 수 있습니다.");
                     break;
                 default:
-                    b.append("패치 대상 패턴을 찾지 못했습니다. 이 펌웨어는 지원하지 않습니다.");
+                    b.append("패치 대상 패턴을 찾지 못했습니다. 이 펌웨어는 지원하지 않습니다(다른 서명이 필요할 수 있음).");
             }
             return b.toString();
         }
@@ -87,18 +114,24 @@ public final class Patch {
         a.size = f.length;
         a.sha256 = sha256(f);
         if (!isArmElf32(f)) { a.state = State.NOT_ELF; return a; }
-        List<Integer> o = findAll(f, PATTERN_ORIG);
-        List<Integer> p = findAll(f, PATTERN_PATCHED);
-        a.origHits = o.size();
-        a.patchedHits = p.size();
-        if (o.size() == 1 && p.isEmpty() && o.get(0) % 4 == 0) {
+        Signature origSig = null, patchedSig = null;
+        int origOff = -1, patchedOff = -1, origCount = 0, patchedCount = 0;
+        for (Signature s : SIGNATURES) {
+            for (int off : findAll(f, s.orig)) { origCount++; origSig = s; origOff = off; }
+            for (int off : findAll(f, s.patched)) { patchedCount++; patchedSig = s; patchedOff = off; }
+        }
+        a.origHits = origCount;
+        a.patchedHits = patchedCount;
+        if (origCount == 1 && patchedCount == 0 && origOff % 4 == 0) {
             a.state = State.ORIGINAL;
-            a.regionOffset = o.get(0);
+            a.sig = origSig;
+            a.regionOffset = origOff;
             a.knownOriginal = KNOWN_SHA256.equals(a.sha256) && a.beqOffset() == KNOWN_BEQ_OFFSET;
-        } else if (p.size() == 1 && o.isEmpty() && p.get(0) % 4 == 0) {
+        } else if (patchedCount == 1 && origCount == 0 && patchedOff % 4 == 0) {
             a.state = State.PATCHED;
-            a.regionOffset = p.get(0);
-        } else if (o.size() + p.size() > 1) {
+            a.sig = patchedSig;
+            a.regionOffset = patchedOff;
+        } else if (origCount + patchedCount > 1) {
             a.state = State.AMBIGUOUS;
         } else {
             a.state = State.UNSUPPORTED;
