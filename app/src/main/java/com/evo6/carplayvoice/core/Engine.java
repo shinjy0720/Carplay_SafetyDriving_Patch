@@ -88,6 +88,11 @@ public final class Engine {
             File f = findBackupFor(data, a);
             if (f != null) ui.log("이 패치본의 원본 백업이 휴대폰에 있습니다: " + f.getName());
         }
+        if (a.state != State.ORIGINAL) {
+            // 미지원/패치본이어도 받아온 파일을 내보낼 수 있게 저장(서명 추가 분석용)
+            lastRawFile = saveRaw(data, a.sha256, size);
+            ui.log("받아온 Connectivity를 내보내기용으로 저장했습니다: " + lastRawFile.getName());
+        }
         long o = s.size(ORIG);
         ui.log(o < 0 ? "차량 내부 백업(Connectivity.orig): 없음" : String.format("차량 내부 백업(Connectivity.orig): 있음 · %,d 바이트", o));
         return a;
@@ -373,6 +378,18 @@ public final class Engine {
         if (f.exists() && sha.equals(Patch.sha256(readFile(f)))) return f;
         try (OutputStream os = new FileOutputStream(f)) { os.write(data); }
         if (!sha.equals(Patch.sha256(readFile(f)))) throw new IOException("저장한 파일이 원본과 다릅니다: " + f);
+        return f;
+    }
+
+    // 미지원 펌웨어 등, 상태와 무관하게 받아온 파일을 그대로 보관(내보내기/서명 분석용). 복원 목록(.orig)에는 안 섞인다.
+    private File lastRawFile;
+    public File lastRaw() { return lastRawFile; }
+
+    private File saveRaw(byte[] data, String sha, long size) throws IOException {
+        File f = new File(backupDir, "Connectivity_" + sha.substring(0, 12) + "_" + size + ".bin");
+        if (!(f.exists() && sha.equals(Patch.sha256(readFile(f))))) {
+            try (OutputStream os = new FileOutputStream(f)) { os.write(data); }
+        }
         return f;
     }
 

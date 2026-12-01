@@ -705,7 +705,8 @@ public class MainActivity extends Activity implements Engine.Ui {
             List<File> all = engine.listBackups();
             if (!all.isEmpty()) f = all.get(all.size() - 1);
         }
-        if (f == null) { toast("앱 폴더에 백업이 없습니다. 먼저 진단을 실행해 주세요."); return; }
+        if (f == null) f = engine.lastRaw();  // 미지원 펌웨어: 진단 때 받아온 파일
+        if (f == null) { toast("내보낼 파일이 없습니다. 먼저 '진단 시작'을 실행해 주세요."); return; }
         prefs.edit().putString("exportFile", f.getAbsolutePath()).apply();
         Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
         i.addCategory(Intent.CATEGORY_OPENABLE);

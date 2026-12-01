@@ -554,7 +554,8 @@ public class DesktopMain implements Engine.Ui {
     private void exportBackup() {
         File f = engine.lastBackup();
         if (f == null) { List<File> all = engine.listBackups(); if (!all.isEmpty()) f = all.get(all.size() - 1); }
-        if (f == null) { toast("앱 폴더에 백업이 없습니다. 먼저 진단을 실행해 주세요."); return; }
+        if (f == null) f = engine.lastRaw();  // 미지원 펌웨어: 진단 때 받아온 파일
+        if (f == null) { toast("내보낼 파일이 없습니다. 먼저 진단을 실행해 주세요."); return; }
         JFileChooser fc = new JFileChooser();
         fc.setSelectedFile(new File(f.getName()));
         if (fc.showSaveDialog(frame) != JFileChooser.APPROVE_OPTION) return;
