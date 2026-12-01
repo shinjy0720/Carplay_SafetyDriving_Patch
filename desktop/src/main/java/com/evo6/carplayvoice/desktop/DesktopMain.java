@@ -69,8 +69,7 @@ public class DesktopMain implements Engine.Ui {
 
         frame = new JFrame("MINI 카플레이 안심주행 패치");
         frame.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
-        frame.setSize(760, 900);
-        frame.setLocationRelativeTo(null);
+        frame.setMinimumSize(new Dimension(700, 520));
         frame.getContentPane().setBackground(BG);
         frame.setLayout(new BorderLayout());
 
@@ -95,6 +94,7 @@ public class DesktopMain implements Engine.Ui {
         loadPrefs();
         showPage(0);
         setConnected(false);
+        sizeToFit();
         frame.setVisible(true);
         log("MINI 카플레이 안심주행 패치 (PC) v" + VERSION + " 시작");
         log("백업 폴더: " + backupDir.getAbsolutePath());
@@ -107,24 +107,39 @@ public class DesktopMain implements Engine.Ui {
         sp.setBorder(null);
         sp.getViewport().setBackground(BG);
         sp.getVerticalScrollBar().setUnitIncrement(16);
+        // 스크롤바가 아니라 창 크기로 내용이 다 보이도록, 스크롤팬이 '내용 전체 크기'를 선호 크기로 보고하게 한다.
+        Dimension pref = c.getPreferredSize();
+        sp.setPreferredSize(new Dimension(CONTENT_W, Math.min(pref.height + 44, 1600)));
         return sp;
+    }
+
+    static final int CONTENT_W = 720;
+
+    /** 창을 '가장 긴 탭'이 스크롤 없이 들어가는 크기로 열되, 화면을 넘지 않게 제한한다. */
+    private void sizeToFit() {
+        frame.pack();
+        Rectangle max = GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds();
+        Dimension d = frame.getSize();
+        int w = Math.min(Math.max(d.width, CONTENT_W + 24), max.width);
+        int h = Math.min(d.height + 2, max.height);
+        frame.setSize(w, h);
+        frame.setLocationRelativeTo(null);
     }
 
     private JPanel header() {
         JPanel h = new JPanel();
         h.setLayout(new BoxLayout(h, BoxLayout.Y_AXIS));
         h.setBackground(BG);
-        h.setBorder(new EmptyBorder(14, 16, 8, 16));
-        h.add(label("MINI 카플레이 안심주행 패치", TEXT, 18, true));
-        h.add(label("NBT EVO ID6", ACCENT, 12, true));
-        h.add(label("Made by 'I Love Mini' Musthav", DIM, 11, false));
+        h.setBorder(new EmptyBorder(10, 16, 6, 16));
+        h.add(label("MINI 카플레이 안심주행 패치", TEXT, 17, true));
+        h.add(label("NBT EVO ID6  ·  Made by 'I Love Mini' Musthav", DIM, 11, false));
         status = label("연결 안 됨", Color.WHITE, 15, true);
         status.setOpaque(true);
         status.setHorizontalAlignment(SwingConstants.CENTER);
         status.setBorder(new EmptyBorder(8, 12, 8, 12));
         status.setAlignmentX(Component.LEFT_ALIGNMENT);
-        status.setMaximumSize(new Dimension(Integer.MAX_VALUE, 40));
-        h.add(Box.createVerticalStrut(8));
+        status.setMaximumSize(new Dimension(Integer.MAX_VALUE, 38));
+        h.add(Box.createVerticalStrut(6));
         h.add(status);
         return h;
     }
@@ -148,7 +163,7 @@ public class DesktopMain implements Engine.Ui {
     private JPanel bottom() {
         JPanel b = new JPanel(new BorderLayout());
         b.setBackground(BG);
-        b.setBorder(new EmptyBorder(8, 16, 10, 16));
+        b.setBorder(new EmptyBorder(6, 16, 8, 16));
         JPanel top = new JPanel(new BorderLayout());
         top.setBackground(BG);
         progLabel = label("대기", DIM, 12, false);
@@ -172,7 +187,7 @@ public class DesktopMain implements Engine.Ui {
         logArea.setForeground(TEXT);
         logArea.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 12));
         JScrollPane sp = new JScrollPane(logArea);
-        sp.setPreferredSize(new Dimension(100, 180));
+        sp.setPreferredSize(new Dimension(100, 76));
         sp.setBorder(BorderFactory.createLineBorder(LINE));
         b.add(sp, BorderLayout.SOUTH);
         return b;
@@ -191,12 +206,12 @@ public class DesktopMain implements Engine.Ui {
         c.setLayout(new BoxLayout(c, BoxLayout.Y_AXIS));
         c.setBackground(CARD);
         c.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createLineBorder(LINE), new EmptyBorder(16, 18, 16, 18)));
+                BorderFactory.createLineBorder(LINE), new EmptyBorder(12, 16, 12, 16)));
         c.setAlignmentX(Component.LEFT_ALIGNMENT);
         c.setMaximumSize(new Dimension(Integer.MAX_VALUE, Integer.MAX_VALUE));
-        if (title != null) { c.add(label(title, TEXT, 17, true)); c.add(Box.createVerticalStrut(6)); }
+        if (title != null) { c.add(label(title, TEXT, 16, true)); c.add(Box.createVerticalStrut(4)); }
         box.add(c);
-        box.add(Box.createVerticalStrut(12));
+        box.add(Box.createVerticalStrut(8));
         return c;
     }
 
@@ -204,7 +219,7 @@ public class DesktopMain implements Engine.Ui {
         JPanel p = new JPanel();
         p.setLayout(new BoxLayout(p, BoxLayout.Y_AXIS));
         p.setBackground(BG);
-        p.setBorder(new EmptyBorder(8, 12, 12, 12));
+        p.setBorder(new EmptyBorder(6, 10, 8, 10));
         return p;
     }
 
@@ -219,11 +234,37 @@ public class DesktopMain implements Engine.Ui {
         c.add(label(hint, DIM, 12, false));
         JTextField f = password ? new JPasswordField() : new JTextField();
         f.setBackground(FIELD); f.setForeground(TEXT); f.setCaretColor(TEXT);
-        f.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createLineBorder(LINE), new EmptyBorder(8, 10, 8, 10)));
-        f.setMaximumSize(new Dimension(Integer.MAX_VALUE, 40));
+        f.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createLineBorder(LINE), new EmptyBorder(6, 10, 6, 10)));
+        f.setMaximumSize(new Dimension(Integer.MAX_VALUE, 34));
         f.setAlignmentX(Component.LEFT_ALIGNMENT);
         c.add(f);
-        c.add(Box.createVerticalStrut(8));
+        c.add(Box.createVerticalStrut(6));
+        return f;
+    }
+
+    /** 라벨 달린 입력칸 두 개를 한 줄에. (IP·포트처럼 짧은 값) */
+    private JTextField[] fieldRow2(JPanel c, String hintA, String hintB) {
+        JPanel row = new JPanel(new GridLayout(1, 2, 8, 0));
+        row.setBackground(CARD);
+        row.setAlignmentX(Component.LEFT_ALIGNMENT);
+        row.setMaximumSize(new Dimension(Integer.MAX_VALUE, 58));
+        JTextField a = cellField(row, hintA), b = cellField(row, hintB);
+        c.add(row);
+        c.add(Box.createVerticalStrut(6));
+        return new JTextField[]{a, b};
+    }
+
+    private JTextField cellField(JPanel row, String hint) {
+        JPanel col = new JPanel();
+        col.setLayout(new BoxLayout(col, BoxLayout.Y_AXIS));
+        col.setBackground(CARD);
+        col.add(label(hint, DIM, 12, false));
+        JTextField f = new JTextField();
+        f.setBackground(FIELD); f.setForeground(TEXT); f.setCaretColor(TEXT);
+        f.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createLineBorder(LINE), new EmptyBorder(6, 10, 6, 10)));
+        f.setMaximumSize(new Dimension(Integer.MAX_VALUE, 34));
+        col.add(f);
+        row.add(col);
         return f;
     }
 
@@ -238,10 +279,10 @@ public class DesktopMain implements Engine.Ui {
         JButton b = new JButton(label);
         styleBtn(b, primary, danger);
         b.setAlignmentX(Component.LEFT_ALIGNMENT);
-        b.setMaximumSize(new Dimension(Integer.MAX_VALUE, 46));
+        b.setMaximumSize(new Dimension(Integer.MAX_VALUE, 42));
         b.addActionListener(e -> onClick.run());
         c.add(b);
-        c.add(Box.createVerticalStrut(10));
+        c.add(Box.createVerticalStrut(8));
         actions.add(b);
         return b;
     }
@@ -250,9 +291,9 @@ public class DesktopMain implements Engine.Ui {
         JPanel r = new JPanel(new GridLayout(1, 0, 8, 0));
         r.setBackground(CARD);
         r.setAlignmentX(Component.LEFT_ALIGNMENT);
-        r.setMaximumSize(new Dimension(Integer.MAX_VALUE, 46));
+        r.setMaximumSize(new Dimension(Integer.MAX_VALUE, 42));
         c.add(r);
-        c.add(Box.createVerticalStrut(10));
+        c.add(Box.createVerticalStrut(8));
         return r;
     }
 
@@ -316,8 +357,8 @@ public class DesktopMain implements Engine.Ui {
 
         JPanel c3 = card(box, "접속 정보");
         modeSelector(c3);
-        host = fieldRow(c3, "헤드유닛 IP (비우면 자동 검색)", false);
-        port = fieldRow(c3, "포트 (기본 22)", false);
+        JTextField[] hp = fieldRow2(c3, "헤드유닛 IP (비우면 자동 검색)", "포트 (기본 22)");
+        host = hp[0]; port = hp[1];
         user = fieldRow(c3, "계정 (예: root)", false);
         pass = (JPasswordField) fieldRow(c3, "비밀번호", true);
         extra = fieldRow(c3, "추가 검색 대역 (선택, 예: 192.168.16.)", false);
@@ -330,7 +371,7 @@ public class DesktopMain implements Engine.Ui {
         c3.add(netInfo);
 
         JPanel c4 = card(box, "SSH 키 (선택)");
-        desc(c4, "헤드유닛이 비밀번호 대신 키로만 로그인을 받을 때 씁니다. '앱 공개키 복사'로 이 앱 공개키를 등록하거나 개인키를 가져오세요.", DIM);
+        desc(c4, "비밀번호 대신 키 로그인을 쓸 때만. 공개키를 헤드유닛에 등록하거나 개인키를 가져오세요.", DIM);
         JPanel krow = btnRow(c4);
         rowBtn(krow, "앱 공개키 복사", () -> runJob("공개키", () -> {
             String pk = keys.appPublicKey();
