@@ -209,8 +209,13 @@ public class MainActivity extends Activity implements Engine.Ui {
     private EditText field(LinearLayout p, String hint, int type) {
         EditText e = new EditText(this);
         e.setHint(hint);
-        e.setInputType(type);
         e.setSingleLine(true);
+        e.setInputType(type);
+        // setSingleLine 이 비밀번호 마스킹을 풀어버리는 안드로이드 버그가 있어, 암호 칸은 변환을 직접 건다.
+        if ((type & InputType.TYPE_TEXT_VARIATION_PASSWORD) != 0
+                || (type & InputType.TYPE_NUMBER_VARIATION_PASSWORD) != 0) {
+            e.setTransformationMethod(android.text.method.PasswordTransformationMethod.getInstance());
+        }
         p.addView(e);
         return e;
     }
