@@ -196,23 +196,8 @@ public class MainActivity extends Activity implements Engine.Ui {
         hs.addView(tabRow);
         root.addView(hs);
 
-        ScrollView sv = new ScrollView(this);
-        // 스크롤바를 항상 눈에 보이게 (1·4번 탭이 길어서 스크롤됨)
-        sv.setVerticalScrollBarEnabled(true);
-        sv.setScrollbarFadingEnabled(false);
-        sv.setScrollBarStyle(View.SCROLLBARS_OUTSIDE_OVERLAY);
-        if (Build.VERSION.SDK_INT >= 29) {
-            GradientDrawable thumb = new GradientDrawable();
-            thumb.setColor(ACCENT);
-            thumb.setCornerRadius(dp(3));
-            thumb.setSize(dp(5), dp(5));
-            sv.setVerticalScrollbarThumbDrawable(thumb);
-            GradientDrawable track = new GradientDrawable();
-            track.setColor(0x33FFFFFF);
-            track.setCornerRadius(dp(3));
-            track.setSize(dp(5), dp(5));
-            sv.setVerticalScrollbarTrackDrawable(track);
-        }
+        final ScrollView sv = new ScrollView(this);
+        sv.setVerticalScrollBarEnabled(false);  // 직접 그린 파란 스크롤바를 상시 표시한다
         LinearLayout holder = new LinearLayout(this);
         holder.setOrientation(LinearLayout.VERTICAL);
         holder.setPadding(dp(12), dp(8), dp(12), dp(12));
@@ -222,7 +207,38 @@ public class MainActivity extends Activity implements Engine.Ui {
         holder.addView(pageFinish());
         holder.addView(pageRestore());
         sv.addView(holder);
-        root.addView(sv, new LinearLayout.LayoutParams(MATCH, 0, 3f));
+        // 오른쪽에 상시 표시되는 파란 스크롤바(네이티브 스크롤바가 기기에 따라 사라지는 문제 대응)
+        android.widget.FrameLayout svWrap = new android.widget.FrameLayout(this);
+        svWrap.addView(sv, new android.widget.FrameLayout.LayoutParams(MATCH, MATCH));
+        final View bar = new View(this) {
+            private final android.graphics.Paint pt = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+            { setWillNotDraw(false); }
+            @Override protected void onDraw(android.graphics.Canvas c) {
+                View content = sv.getChildAt(0);
+                int range = content == null ? 0 : content.getHeight();
+                int extent = sv.getHeight();
+                int offset = sv.getScrollY();
+                int w = getWidth(), h = getHeight();
+                if (w <= 0 || h <= 0) return;
+                float r = w / 2f;
+                pt.setColor(0x33FFFFFF);               // 트랙(옅은 흰색)
+                c.drawRoundRect(0, 0, w, h, r, r, pt);
+                if (range <= extent) return;           // 스크롤할 내용이 없으면 thumb 없음
+                float thumbH = Math.max(h * (float) extent / range, dp(28));
+                float frac = offset / (float) (range - extent);
+                if (frac < 0) frac = 0; else if (frac > 1) frac = 1;
+                float y = (h - thumbH) * frac;
+                pt.setColor(ACCENT);                   // thumb(파란색)
+                c.drawRoundRect(0, y, w, y + thumbH, r, r, pt);
+            }
+        };
+        android.widget.FrameLayout.LayoutParams blp = new android.widget.FrameLayout.LayoutParams(dp(6), MATCH);
+        blp.gravity = Gravity.END;
+        blp.setMargins(0, dp(4), dp(2), dp(4));
+        svWrap.addView(bar, blp);
+        sv.setOnScrollChangeListener((v, x, y, ox, oy) -> bar.invalidate());
+        sv.getViewTreeObserver().addOnGlobalLayoutListener(() -> bar.invalidate());
+        root.addView(svWrap, new LinearLayout.LayoutParams(MATCH, 0, 3f));
 
         LinearLayout bottom = new LinearLayout(this);
         bottom.setOrientation(LinearLayout.VERTICAL);
