@@ -10,7 +10,9 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
+import android.content.res.ColorStateList;
 import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
 import android.net.Network;
 import android.net.Uri;
 import android.os.Build;
@@ -77,7 +79,7 @@ public class MainActivity extends Activity implements Engine.Ui {
     private RadioGroup modeGroup;
     private EditText host, port, user, pass, extra, rebootCmd;
     private final List<View> pages = new ArrayList<>();
-    private final List<Button> tabs = new ArrayList<>();
+    private final List<TextView> tabs = new ArrayList<>();
     private final StringBuilder logText = new StringBuilder();
     private final SimpleDateFormat ts = new SimpleDateFormat("HH:mm:ss", Locale.KOREA);
 
@@ -116,32 +118,77 @@ public class MainActivity extends Activity implements Engine.Ui {
 
     // ------------------------------------------------------------------ UI 구성
 
+    // 다크 네이비 + 청록 포인트 팔레트
+    static final int BG = 0xFF0E1420, CARD = 0xFF1A2231, FIELD = 0xFF232C3D, LINE = 0xFF2B3649,
+            ACCENT = 0xFF4A86F7, ONACC = 0xFFFFFFFF, TEXT = 0xFFE7ECF4, DIM = 0xFF95A3BA,
+            OKC = 0xFF1E8E3E, BADC = 0xFFD32F2F, WARNC = 0xFFE8A33D;
+
     private int dp(int v) { return (int) TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, getResources().getDisplayMetrics()); }
 
+    private GradientDrawable round(int fill, int stroke, int radiusDp) {
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(fill);
+        g.setCornerRadius(dp(radiusDp));
+        if (stroke != 0) g.setStroke(Math.max(1, dp(1)), stroke);
+        return g;
+    }
+
+    private void tint(android.widget.CompoundButton cb) {
+        cb.setTextColor(TEXT);
+        cb.setTextSize(14);
+        cb.setButtonTintList(ColorStateList.valueOf(ACCENT));
+        cb.setPadding(dp(6), dp(6), 0, dp(6));
+    }
+
     private View buildUi() {
+        int MATCH = ViewGroup.LayoutParams.MATCH_PARENT, WRAP = ViewGroup.LayoutParams.WRAP_CONTENT;
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(BG);
 
+        // 헤더: 제목 + 부제
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.VERTICAL);
+        header.setPadding(dp(16), dp(14), dp(16), dp(8));
+        TextView title = new TextView(this);
+        title.setText("MINI 카플레이 안심주행 패치");
+        title.setTextColor(TEXT); title.setTextSize(18); title.setTypeface(Typeface.DEFAULT_BOLD);
+        TextView sub = new TextView(this);
+        sub.setText("NBT EVO ID6");
+        sub.setTextColor(ACCENT); sub.setTextSize(12); sub.setTypeface(Typeface.DEFAULT_BOLD);
+        header.addView(title); header.addView(sub);
+        root.addView(header);
+
+        // 연결 상태 바 (전체 폭, 초록/빨강)
         status = new TextView(this);
-        status.setPadding(dp(16), dp(12), dp(16), dp(12));
-        status.setTextSize(16);
+        status.setTextSize(15);
         status.setTypeface(Typeface.DEFAULT_BOLD);
         status.setGravity(Gravity.CENTER);
-        root.addView(status, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        status.setPadding(dp(16), dp(10), dp(16), dp(10));
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(MATCH, WRAP);
+        slp.setMargins(dp(12), 0, dp(12), dp(8));
+        root.addView(status, slp);
         setConnected(false);
 
+        // 탭 (알약형)
         HorizontalScrollView hs = new HorizontalScrollView(this);
+        hs.setHorizontalScrollBarEnabled(false);
         LinearLayout tabRow = new LinearLayout(this);
-        tabRow.setPadding(dp(8), 0, dp(8), 0);
+        tabRow.setPadding(dp(12), 0, dp(12), dp(4));
         String[] names = {"1 연결", "2 진단", "3 패치", "4 마무리", "↺ 복원·도구"};
         for (int i = 0; i < names.length; i++) {
             final int idx = i;
-            Button t = new Button(this);
+            TextView t = new TextView(this);
             t.setText(names[i]);
-            t.setAllCaps(false);
+            t.setTextSize(14);
+            t.setTypeface(Typeface.DEFAULT_BOLD);
+            t.setGravity(Gravity.CENTER);
+            t.setPadding(dp(16), dp(9), dp(16), dp(9));
             t.setOnClickListener(v -> showPage(idx));
+            LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(WRAP, WRAP);
+            tlp.rightMargin = dp(6);
+            tabRow.addView(t, tlp);
             tabs.add(t);
-            tabRow.addView(t);
         }
         hs.addView(tabRow);
         root.addView(hs);
@@ -149,28 +196,32 @@ public class MainActivity extends Activity implements Engine.Ui {
         ScrollView sv = new ScrollView(this);
         LinearLayout holder = new LinearLayout(this);
         holder.setOrientation(LinearLayout.VERTICAL);
-        holder.setPadding(dp(16), dp(8), dp(16), dp(16));
+        holder.setPadding(dp(12), dp(8), dp(12), dp(12));
         holder.addView(pageConnect());
         holder.addView(pageDiagnose());
         holder.addView(pagePatch());
         holder.addView(pageFinish());
         holder.addView(pageRestore());
         sv.addView(holder);
-        root.addView(sv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 3f));
+        root.addView(sv, new LinearLayout.LayoutParams(MATCH, 0, 3f));
 
         LinearLayout bottom = new LinearLayout(this);
         bottom.setOrientation(LinearLayout.VERTICAL);
-        bottom.setPadding(dp(12), dp(4), dp(12), dp(8));
-        bottom.setBackgroundColor(0x14000000);
+        bottom.setPadding(dp(16), dp(8), dp(16), dp(10));
         LinearLayout pr = new LinearLayout(this);
         pr.setGravity(Gravity.CENTER_VERTICAL);
         progLabel = new TextView(this);
         progLabel.setText("대기");
         progLabel.setTextSize(13);
-        pr.addView(progLabel, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        Button copy = new Button(this);
+        progLabel.setTextColor(DIM);
+        pr.addView(progLabel, new LinearLayout.LayoutParams(0, WRAP, 1f));
+        TextView copy = new TextView(this);
         copy.setText("로그 복사");
-        copy.setAllCaps(false);
+        copy.setTextColor(TEXT);
+        copy.setTextSize(13);
+        copy.setTypeface(Typeface.DEFAULT_BOLD);
+        copy.setPadding(dp(14), dp(7), dp(14), dp(7));
+        copy.setBackground(round(FIELD, LINE, 8));
         copy.setOnClickListener(v -> {
             ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
             cm.setPrimaryClip(ClipData.newPlainText("log", logText.toString()));
@@ -180,21 +231,31 @@ public class MainActivity extends Activity implements Engine.Ui {
         bottom.addView(pr);
         progBar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         progBar.setMax(1000);
-        bottom.addView(progBar);
+        progBar.setProgressTintList(ColorStateList.valueOf(ACCENT));
+        LinearLayout.LayoutParams pblp = new LinearLayout.LayoutParams(MATCH, WRAP);
+        pblp.topMargin = dp(6);
+        bottom.addView(progBar, pblp);
         logScroll = new ScrollView(this);
+        logScroll.setBackground(round(0xFF0A0F18, LINE, 10));
+        logScroll.setPadding(dp(10), dp(8), dp(10), dp(8));
         logView = new TextView(this);
         logView.setTypeface(Typeface.MONOSPACE);
         logView.setTextSize(12);
+        logView.setTextColor(TEXT);
         logView.setTextIsSelectable(true);
         logScroll.addView(logView);
-        bottom.addView(logScroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
-        root.addView(bottom, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 2f));
+        LinearLayout.LayoutParams lslp = new LinearLayout.LayoutParams(MATCH, 0, 1f);
+        lslp.topMargin = dp(8);
+        bottom.addView(logScroll, lslp);
+        root.addView(bottom, new LinearLayout.LayoutParams(MATCH, 0, 2f));
         return root;
     }
 
     private LinearLayout page() {
         LinearLayout p = new LinearLayout(this);
         p.setOrientation(LinearLayout.VERTICAL);
+        p.setBackground(round(CARD, LINE, 14));
+        p.setPadding(dp(18), dp(16), dp(18), dp(16));
         pages.add(p);
         return p;
     }
@@ -203,8 +264,10 @@ public class MainActivity extends Activity implements Engine.Ui {
         TextView t = new TextView(this);
         t.setText(s);
         t.setTextSize(sizeSp);
+        // 큰 글씨=제목(흰색), 작은 글씨=설명(흐린 회색)
+        t.setTextColor(bold && sizeSp >= 16 ? TEXT : DIM);
         if (bold) t.setTypeface(Typeface.DEFAULT_BOLD);
-        t.setPadding(0, dp(6), 0, dp(6));
+        t.setPadding(0, dp(bold && sizeSp >= 16 ? 10 : 4), 0, dp(6));
         p.addView(t);
         return t;
     }
@@ -214,21 +277,40 @@ public class MainActivity extends Activity implements Engine.Ui {
         e.setHint(hint);
         e.setSingleLine(true);
         e.setInputType(type);
+        e.setTextColor(TEXT);
+        e.setHintTextColor(DIM);
+        e.setTextSize(15);
+        e.setBackground(round(FIELD, LINE, 9));
+        e.setPadding(dp(12), dp(11), dp(12), dp(11));
         // setSingleLine 이 비밀번호 마스킹을 풀어버리는 안드로이드 버그가 있어, 암호 칸은 변환을 직접 건다.
         if ((type & InputType.TYPE_TEXT_VARIATION_PASSWORD) != 0
                 || (type & InputType.TYPE_NUMBER_VARIATION_PASSWORD) != 0) {
             e.setTransformationMethod(android.text.method.PasswordTransformationMethod.getInstance());
         }
-        p.addView(e);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(6);
+        p.addView(e, lp);
         return e;
     }
 
     private Button action(LinearLayout p, String label, View.OnClickListener l) {
+        boolean horiz = p.getOrientation() == LinearLayout.HORIZONTAL;
         Button b = new Button(this);
         b.setText(label);
         b.setAllCaps(false);
+        b.setTextSize(horiz ? 13 : 15);
+        b.setTypeface(Typeface.DEFAULT_BOLD);
+        b.setStateListAnimator(null);
+        // 가로줄 버튼 = 보조(회색), 세로 전체폭 버튼 = 주요(파랑)
+        b.setTextColor(horiz ? TEXT : ONACC);
+        b.setBackground(horiz ? round(FIELD, LINE, 10) : round(ACCENT, 0, 10));
         b.setOnClickListener(l);
-        p.addView(b);
+        LinearLayout.LayoutParams lp = horiz
+                ? new LinearLayout.LayoutParams(0, dp(46), 1f)
+                : new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48));
+        lp.topMargin = dp(horiz ? 2 : 8);
+        if (horiz) lp.rightMargin = dp(6);
+        p.addView(b, lp);
         actions.add(b);
         return b;
     }
@@ -237,12 +319,14 @@ public class MainActivity extends Activity implements Engine.Ui {
         LinearLayout p = page();
         text(p, "시작 전 확인", 18, true);
         TextView w = text(p, "SSH는 다른 도구로 미리 열어둔 상태여야 합니다.", 14, false);
-        w.setTextColor(0xFFB34700);
+        w.setTextColor(WARNC);
         ackRisk = new CheckBox(this);
         ackRisk.setText("부팅 불가 위험을 이해했고 책임은 본인에게 있습니다");
+        tint(ackRisk);
         p.addView(ackRisk);
         ackPark = new CheckBox(this);
         ackPark.setText("차량은 정차 상태이고, 작업 중 시동을 끄지 않습니다");
+        tint(ackPark);
         p.addView(ackPark);
 
         text(p, "헤드유닛 연결", 18, true);
@@ -252,6 +336,7 @@ public class MainActivity extends Activity implements Engine.Ui {
             RadioButton rb = new RadioButton(this);
             rb.setId(1000 + i);
             rb.setText(modes[i]);
+            tint(rb);
             modeGroup.addView(rb);
         }
         modeGroup.setOnCheckedChangeListener((g, id) -> updateModeHelp());
@@ -327,6 +412,7 @@ public class MainActivity extends Activity implements Engine.Ui {
                 + "검증 완료 후 패치파일이 적용되며, 적용을 시작한 후에는 연결이 끊겨도 완료 됩니다.", 14, false);
         usbBackup = new CheckBox(this);
         usbBackup.setText("USB에도 원본을 백업합니다 (/fs/usb0)");
+        tint(usbBackup);
         p.addView(usbBackup);
         text(p, "백업용 USB(8MB 이상 여유, 쓰기 가능)를 차량 USB 포트에 꽂아 두세요.", 13, false);
         action(p, "패치 적용", v -> {
@@ -443,7 +529,12 @@ public class MainActivity extends Activity implements Engine.Ui {
 
     private void showPage(int idx) {
         for (int i = 0; i < pages.size(); i++) pages.get(i).setVisibility(i == idx ? View.VISIBLE : View.GONE);
-        for (int i = 0; i < tabs.size(); i++) tabs.get(i).setTypeface(i == idx ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+        for (int i = 0; i < tabs.size(); i++) {
+            TextView t = tabs.get(i);
+            boolean on = i == idx;
+            t.setTextColor(on ? ONACC : DIM);
+            t.setBackground(round(on ? ACCENT : CARD, on ? 0 : LINE, 18));
+        }
     }
 
     private int mode() {
@@ -569,7 +660,7 @@ public class MainActivity extends Activity implements Engine.Ui {
     private void setConnected(boolean c) {
         status.setText(c ? "연결됨" : "연결 안 됨");
         status.setTextColor(0xFFFFFFFF);
-        status.setBackgroundColor(c ? 0xFF1E8E3E : 0xFFD32F2F); // 초록 / 빨강 전체 바
+        status.setBackground(round(c ? OKC : BADC, 0, 10)); // 초록 / 빨강 바
     }
 
     // ------------------------------------------------------------------ 백업 · 복원
