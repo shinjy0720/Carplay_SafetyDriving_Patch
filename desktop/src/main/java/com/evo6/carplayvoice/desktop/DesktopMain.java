@@ -392,6 +392,7 @@ public class DesktopMain implements Engine.Ui {
         JPanel box = pageBox();
         JPanel c = card(box, "지원 여부 진단");
         desc(c, "패치 파일을 PC로 받아 차량과의 위치를 확인합니다.", DIM);
+        desc(c, "패치 대상을 못찾았을 경우 백업파일을 저장해서 카페에 올려주세요.", DIM);
         btn(c, "진단 시작", true, false, () -> runJob("진단", () -> {
             Patch.Analysis a = engine.diagnose();
             SwingUtilities.invokeLater(() -> diagView.setText("<html>" + a.describe().replace("\n", "<br>") + "</html>"));

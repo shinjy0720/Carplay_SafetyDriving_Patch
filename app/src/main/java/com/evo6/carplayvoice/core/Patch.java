@@ -40,21 +40,31 @@ public final class Patch {
     /** 펌웨어별 서명(beq 앞뒤 20바이트). 새 펌웨어 패턴이 모이면 여기에 한 줄씩 추가한다. */
     public static final class Signature {
         public final String name;
-        public final byte[] orig;     // 20바이트 원본 패턴
+        public final byte[] orig;     // 원본 패턴(beq 앞뒤)
         public final byte[] patched;  // 같은 구간, beq가 NOP으로 바뀐 패턴
         public final int beqIndex;    // 구간 내 beq 위치
+        public final String verifiedSha;    // 이 서명으로 확인된 원본 파일의 SHA-256(없으면 null)
+        public final int verifiedBeqOffset; // 그 파일에서의 beq 파일 오프셋
         Signature(String name, String origHex, int beqIndex) {
+            this(name, origHex, beqIndex, null, -1);
+        }
+        Signature(String name, String origHex, int beqIndex, String verifiedSha, int verifiedBeqOffset) {
             this.name = name;
             this.orig = hex(origHex);
             this.beqIndex = beqIndex;
             this.patched = orig.clone();
             System.arraycopy(NOP, 0, this.patched, beqIndex, 4);
+            this.verifiedSha = verifiedSha;
+            this.verifiedBeqOffset = verifiedBeqOffset;
         }
     }
 
-    /** 알려진 서명 목록. 다른 펌웨어의 20바이트 패턴을 확인하면 여기에 추가만 하면 된다. */
+    /** 알려진 서명 목록. 다른 펌웨어의 패턴을 확인하면 여기에 한 줄씩 추가만 하면 된다. */
     public static final Signature[] SIGNATURES = {
         new Signature("EVO ID6 (F33 LCI 계열)", "2c3093e5 33ff2fe1 000050e3 1900000a 243094e5", 12),
+        // 7,520,740바이트 빌드: 거의 같은 코드가 2곳이라(한 곳은 자연 NOP) 24바이트로 늘려 진짜 지점만 집는다.
+        new Signature("EVO ID6 (7,520,740바이트 계열)", "243093e5 33ff2fe1 000050e3 1900000a 243094e5 0310a0e3", 12,
+                "f2c8259354f6de990e818a2601088bda46a8d83f4adaea037b4ac685b509de3d", 0x5044c8),
     };
 
     /** 하위호환: 기본 서명의 20바이트 패턴. */
@@ -126,7 +136,8 @@ public final class Patch {
             a.state = State.ORIGINAL;
             a.sig = origSig;
             a.regionOffset = origOff;
-            a.knownOriginal = KNOWN_SHA256.equals(a.sha256) && a.beqOffset() == KNOWN_BEQ_OFFSET;
+            a.knownOriginal = (KNOWN_SHA256.equals(a.sha256) && a.beqOffset() == KNOWN_BEQ_OFFSET)
+                    || (origSig.verifiedSha != null && origSig.verifiedSha.equals(a.sha256) && a.beqOffset() == origSig.verifiedBeqOffset);
         } else if (patchedCount == 1 && origCount == 0 && patchedOff % 4 == 0) {
             a.state = State.PATCHED;
             a.sig = patchedSig;

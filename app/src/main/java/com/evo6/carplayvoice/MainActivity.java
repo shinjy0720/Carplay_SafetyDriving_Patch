@@ -429,6 +429,7 @@ public class MainActivity extends Activity implements Engine.Ui {
         LinearLayout p = page();
         text(p, "지원 여부 진단", 18, true);
         text(p, "패치 파일을 휴대폰으로 받아 차량과의 위치를 확인 합니다.", 14, false);
+        text(p, "패치 대상을 못찾았을 경우 백업파일을 저장해서 카페에 올려주세요.", 13, false);
         action(p, "진단 시작", v -> run("진단", () -> {
             Patch.Analysis a = engine.diagnose();
             main.post(() -> diagView.setText(a.describe()));
