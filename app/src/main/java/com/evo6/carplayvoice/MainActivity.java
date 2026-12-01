@@ -156,7 +156,10 @@ public class MainActivity extends Activity implements Engine.Ui {
         TextView sub = new TextView(this);
         sub.setText("NBT EVO ID6");
         sub.setTextColor(ACCENT); sub.setTextSize(12); sub.setTypeface(Typeface.DEFAULT_BOLD);
-        header.addView(title); header.addView(sub);
+        TextView credit = new TextView(this);
+        credit.setText("Made by 'I Love Mini' Musthav");
+        credit.setTextColor(DIM); credit.setTextSize(11);
+        header.addView(title); header.addView(sub); header.addView(credit);
         root.addView(header);
 
         // 연결 상태 바 (전체 폭, 초록/빨강)
