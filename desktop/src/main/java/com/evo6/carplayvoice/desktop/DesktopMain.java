@@ -429,8 +429,7 @@ public class DesktopMain implements Engine.Ui {
         btn(c1, "안내음 로그 보기", false, false, () -> runJob("로그 확인", () -> log(engine.guidanceLog())));
 
         JPanel c2 = card(box, "재부팅");
-        btn(c2, "1. 헤드유닛 재부팅", true, false, () -> ecuReset(0x01, "헤드유닛 재부팅"));
-        btn(c2, "2. 1번으로 안될 시 재부팅", false, false, () -> ecuReset(0x02, "재부팅(대체 방식)"));
+        btn(c2, "헤드유닛 재부팅", true, false, this::rebootHeadUnit);
         return box;
     }
 
@@ -528,25 +527,33 @@ public class DesktopMain implements Engine.Ui {
 
     // ---------------------------------------------------------------- ECU 재부팅
 
-    private void ecuReset(int sub, String title) {
+    /** 하나의 재부팅 버튼: SSH 재부팅(유선·WiFi OBD 모두) → 안 되면 ECU 리셋(6801) 폴백. */
+    private void rebootHeadUnit() {
         if (!acked()) return;
-        if (!confirm(title + " — 진단 명령(ECU 리셋)으로 재시작합니다.\n주차·시동 ON, 다른 진단툴 미연결 상태에서 진행하세요. 계속할까요?")) return;
-        runJob("ECU 리셋", () -> {
-            String ip = host.getText().trim();
-            if (ip.isEmpty()) throw new Engine.Abort("헤드유닛 IP가 비어 있습니다. 먼저 연결해 주세요.");
-            step("ECU 리셋 전송 · " + ip + ":" + DiagReset.PORT);
-            DiagReset.Verdict v;
-            try { v = DesktopNet.ecuReset(ip, sub, 6000); log(String.format("UDS ECUReset 11 %02X → ECU 0x63 전송", sub)); }
-            catch (java.io.IOException e) { log("전송 후 연결이 끊겼습니다(" + e.getMessage() + "). 재시작 중일 수 있습니다."); v = DiagReset.Verdict.UNKNOWN; }
-            String msg;
-            switch (v) {
-                case POSITIVE: msg = "리셋 요청을 수락했습니다. 재시작될 때까지 기다리세요."; break;
-                case ACKED: msg = "요청이 전달됐습니다. 재시작 중일 수 있습니다."; break;
-                case NEGATIVE: msg = "헤드유닛이 리셋을 거부했습니다. 주차·시동 상태를 확인하고 다시 시도하거나 다른 버튼을 써 보세요."; break;
-                default: msg = "응답을 확인하지 못했습니다. 연결이 끊겼다면 재시작 중일 수 있습니다."; break;
+        if (!confirm("헤드유닛을 재시작합니다.\n주차·시동(ACC) ON, 다른 진단/코딩 도구 미연결 상태에서 진행하세요. 계속할까요?")) return;
+        runJob("재부팅", () -> {
+            boolean done = engine.rebootViaSsh();       // 1) SSH 재부팅
+            if (!done) {
+                log("SSH 재부팅이 안 돼 ECU 리셋(6801)을 시도합니다.");
+                String ip = host.getText().trim();
+                if (!ip.isEmpty()) {
+                    step("ECU 리셋 전송 · " + ip + ":" + DiagReset.PORT);
+                    try {
+                        DiagReset.Verdict v = DesktopNet.ecuReset(ip, 0x01, 6000);
+                        done = v == DiagReset.Verdict.POSITIVE || v == DiagReset.Verdict.ACKED;
+                        log("ECU 리셋 응답: " + v);
+                    } catch (java.io.IOException e) {
+                        log("전송 후 연결이 끊겼습니다(" + e.getMessage() + "). 재시작 중일 수 있습니다.");
+                        done = true;
+                    }
+                }
             }
-            log(msg);
-            SwingUtilities.invokeLater(() -> { setConnected(false); info("ECU 리셋", msg); });
+            final boolean ok = done;
+            SwingUtilities.invokeLater(() -> {
+                setConnected(false);
+                info("재부팅", ok ? "재부팅 명령을 보냈습니다. 재시작될 때까지 기다리세요."
+                                  : "재부팅에 실패했습니다. 유선 ENET으로 연결하거나 잠시 후 다시 시도해 주세요.");
+            });
         });
     }
 

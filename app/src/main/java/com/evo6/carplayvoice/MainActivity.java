@@ -513,62 +513,72 @@ public class MainActivity extends Activity implements Engine.Ui {
         // 블록 2: 재부팅
         LinearLayout c2 = card(box);
         text(c2, "재부팅", 18, true);
-        action(c2, "1. 헤드유닛 재부팅", v -> sendEcuReset(0x01, "헤드유닛 재부팅"));
-        action(c2, "2. 1번으로 안될 시 재부팅", v -> sendEcuReset(0x02, "재부팅(대체 방식)"));
+        action(c2, "헤드유닛 재부팅", v -> rebootHeadUnit());
         return box;
     }
 
-    /** 진단 채널(HSFZ 6801)로 UDS ECU 리셋을 보내 헤드유닛을 재시작한다. sub: 0x01 하드, 0x02 keyOffOn. */
-    private void sendEcuReset(int sub, String title) {
+    /** 하나의 재부팅 버튼: SSH 재부팅(유선·WiFi OBD 모두) → 안 되면 ECU 리셋(6801) 폴백. */
+    private void rebootHeadUnit() {
         if (!acked()) return;
-        confirmThen(title + " — 진단 명령(ECU 리셋)으로 재시작합니다.\n\n"
+        confirmThen("헤드유닛을 재시작합니다.\n\n"
                 + "· 반드시 주차 상태 · 시동(ACC) ON\n"
                 + "· 다른 진단/코딩 도구를 연결하지 마세요\n"
-                + "· 화면·내비·오디오·블루투스가 잠깐 끊깁니다\n"
-                + "· 요청은 한 번만 보내고 자동 재시도하지 않습니다\n\n진행할까요?",
-            () -> run("ECU 리셋", () -> {
-                String ip = host.getText().toString().trim();
-                if (ip.isEmpty()) throw new Engine.Abort("헤드유닛 IP가 비어 있습니다. 먼저 '1 연결'에서 연결해 주세요.");
-                Network n = NetTools.find(this, mode());
-                step("ECU 리셋 전송 · " + ip + ":" + DiagReset.PORT);
-                byte[] resp;
-                try (java.net.Socket s = NetTools.open(n, ip, DiagReset.PORT, 6000)) {
-                    s.setSoTimeout(6000);
-                    s.getOutputStream().write(DiagReset.ecuResetFrame(sub));
-                    s.getOutputStream().flush();
-                    log(String.format("UDS ECUReset 11 %02X → ECU 0x63 전송", sub));
-                    java.io.ByteArrayOutputStream b = new java.io.ByteArrayOutputStream();
-                    byte[] buf = new byte[256];
-                    long t0 = System.currentTimeMillis();
-                    while (System.currentTimeMillis() - t0 < 4000) {
-                        int r;
-                        try { r = s.getInputStream().read(buf); }
-                        catch (java.net.SocketTimeoutException e) { break; }
-                        if (r < 0) break;
-                        b.write(buf, 0, r);
-                        if (b.size() >= 6 && DiagReset.interpret(b.toByteArray()) != DiagReset.Verdict.UNKNOWN) break;
-                    }
-                    resp = b.toByteArray();
-                } catch (java.net.ConnectException e) {
-                    throw new Engine.Abort("진단 포트(6801)에 연결할 수 없습니다. 유선 ENET 또는 6801을 전달하는 Wi-Fi 어댑터가 연결돼 있어야 합니다.");
-                } catch (java.io.IOException e) {
-                    log("전송 후 연결이 끊겼습니다(" + e.getMessage() + "). 헤드유닛이 재시작 중일 수 있습니다.");
-                    resp = new byte[0];
+                + "· 화면·내비·오디오·블루투스가 잠깐 끊깁니다\n\n진행할까요?",
+            () -> run("재부팅", () -> {
+                boolean done = engine.rebootViaSsh();          // 1) SSH 재부팅
+                if (!done) {
+                    log("SSH 재부팅이 안 돼 ECU 리셋(6801)을 시도합니다.");
+                    done = tryEcuReset(0x01);                   // 2) 진단 포트 ECU 리셋
                 }
-                DiagReset.Verdict v = DiagReset.interpret(resp);
-                final String msg;
-                switch (v) {
-                    case POSITIVE: msg = "헤드유닛이 리셋 요청을 수락했습니다. 재시작될 때까지 기다리세요."; break;
-                    case ACKED: msg = "요청이 전달됐습니다. 헤드유닛이 재시작 중일 수 있습니다."; break;
-                    case NEGATIVE: msg = "헤드유닛이 리셋을 거부했습니다. 주차·시동 상태를 확인하고 다른 진단툴 연결을 끊은 뒤 다시 시도해 주세요."; break;
-                    default: msg = "응답을 확인하지 못했습니다. 연결이 끊겼다면 재시작 중일 수 있으니 화면을 확인하세요. 자동 재시도는 하지 않습니다."; break;
-                }
-                log(msg);
+                final boolean ok = done;
                 main.post(() -> {
                     setConnected(false);
-                    new AlertDialog.Builder(this).setTitle("ECU 리셋").setMessage(msg).setPositiveButton("확인", null).show();
+                    new AlertDialog.Builder(this).setTitle("재부팅")
+                        .setMessage(ok ? "재부팅 명령을 보냈습니다. 헤드유닛이 재시작될 때까지 기다리세요.\n(재부팅 후 SSH는 다시 닫힐 수 있습니다.)"
+                                       : "재부팅에 실패했습니다. 유선 ENET으로 연결하거나 잠시 후 다시 시도해 주세요.")
+                        .setPositiveButton("확인", null).show();
                 });
             }));
+    }
+
+    /** 진단 채널(HSFZ 6801)로 UDS ECU 리셋을 보낸다(유선 등 6801이 열린 연결). 보냈/수락됐으면 true. 작업 스레드에서 호출. */
+    private boolean tryEcuReset(int sub) throws Exception {
+        String ip = host.getText().toString().trim();
+        if (ip.isEmpty()) { log("헤드유닛 IP가 비어 ECU 리셋을 건너뜁니다."); return false; }
+        Network n = NetTools.find(this, mode());
+        step("ECU 리셋 전송 · " + ip + ":" + DiagReset.PORT);
+        byte[] resp;
+        try (java.net.Socket s = NetTools.open(n, ip, DiagReset.PORT, 6000)) {
+            s.setSoTimeout(6000);
+            s.getOutputStream().write(DiagReset.ecuResetFrame(sub));
+            s.getOutputStream().flush();
+            log(String.format("UDS ECUReset 11 %02X → ECU 0x63 전송", sub));
+            java.io.ByteArrayOutputStream b = new java.io.ByteArrayOutputStream();
+            byte[] buf = new byte[256];
+            long t0 = System.currentTimeMillis();
+            while (System.currentTimeMillis() - t0 < 4000) {
+                int r;
+                try { r = s.getInputStream().read(buf); }
+                catch (java.net.SocketTimeoutException e) { break; }
+                if (r < 0) break;
+                b.write(buf, 0, r);
+                if (b.size() >= 6 && DiagReset.interpret(b.toByteArray()) != DiagReset.Verdict.UNKNOWN) break;
+            }
+            resp = b.toByteArray();
+        } catch (java.net.ConnectException e) {
+            log("진단 포트(6801) 연결 불가 — ECU 리셋 건너뜀.");
+            return false;
+        } catch (java.io.IOException e) {
+            log("전송 후 연결이 끊겼습니다(" + e.getMessage() + "). 헤드유닛이 재시작 중일 수 있습니다.");
+            return true;
+        }
+        DiagReset.Verdict v = DiagReset.interpret(resp);
+        switch (v) {
+            case POSITIVE: log("헤드유닛이 리셋 요청을 수락했습니다."); return true;
+            case ACKED: log("요청이 전달됐습니다. 재시작 중일 수 있습니다."); return true;
+            case NEGATIVE: log("헤드유닛이 ECU 리셋을 거부했습니다."); return false;
+            default: log("ECU 리셋 응답을 확인하지 못했습니다."); return false;
+        }
     }
 
     private View pageRestore() {

@@ -296,6 +296,43 @@ public final class Engine {
         detach();
     }
 
+    /** SSH로 헤드유닛을 재시작한다(유선·WiFi OBD 어느 연결이든 동작). 재시작이 시작되면 true. */
+    public boolean rebootViaSsh() throws Exception {
+        HuShell s = need();
+        ui.step("재부팅 전 파일 확인");
+        long l = s.size(LIVE);
+        Analysis a = l > 0 ? Patch.analyze(s.download(LIVE, l, prog("라이브 파일 확인 중"))) : null;
+        if (a == null || (a.state != State.ORIGINAL && a.state != State.PATCHED))
+            throw new Abort("Connectivity 상태가 온전하지 않아 재부팅을 막았습니다. '복원'에서 원본을 복원하신 뒤 재부팅해 주세요.");
+        ui.log(a.state == State.PATCHED ? "라이브 파일은 패치된 상태로 온전합니다." : "라이브 파일은 원본 상태입니다.");
+        // NBT Evo(MINI)의 애플리케이션 리셋. 빌드에 따라 위치가 달라 알려진 경로를 차례로 시도한다.
+        String[] cmds = {
+            "on -f hu-jacinto /opt/car/bin/OnOffDSICommander appreset",
+            "/opt/car/bin/OnOffDSICommander appreset",
+            "/opt/core/bin/OnOffDSICommander appreset",
+            "on -f hu-omap /opt/core/bin/OnOffDSICommander appreset",
+        };
+        for (String c : cmds) {
+            ui.step("헤드유닛 재부팅");
+            ui.log("재부팅 명령: " + c);
+            try {
+                HuShell.Result r = s.exec(c, 12000);
+                if (r.exit == 0) {
+                    ui.log("명령 수락됨 — 재시작을 기다리세요.");
+                    detach();
+                    return true;
+                }
+                ui.log("  안 됨(종료코드 " + r.exit + "), 다음 방법 시도");
+            } catch (IOException e) {
+                ui.log("연결이 끊겼습니다 — 재부팅이 시작되었습니다.");
+                detach();
+                return true;
+            }
+        }
+        ui.log("SSH 재부팅 방법을 찾지 못했습니다.");
+        return false;
+    }
+
     public String guidanceLog() throws Exception {
         HuShell s = need();
         HuShell.Result r = s.exec("on -f hu-jacinto sloginfo | grep \"sourceID=23\"", 20000);
