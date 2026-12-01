@@ -197,6 +197,22 @@ public class MainActivity extends Activity implements Engine.Ui {
         root.addView(hs);
 
         ScrollView sv = new ScrollView(this);
+        // 스크롤바를 항상 눈에 보이게 (1·4번 탭이 길어서 스크롤됨)
+        sv.setVerticalScrollBarEnabled(true);
+        sv.setScrollbarFadingEnabled(false);
+        sv.setScrollBarStyle(View.SCROLLBARS_OUTSIDE_OVERLAY);
+        if (Build.VERSION.SDK_INT >= 29) {
+            GradientDrawable thumb = new GradientDrawable();
+            thumb.setColor(ACCENT);
+            thumb.setCornerRadius(dp(3));
+            thumb.setSize(dp(5), dp(5));
+            sv.setVerticalScrollbarThumbDrawable(thumb);
+            GradientDrawable track = new GradientDrawable();
+            track.setColor(0x33FFFFFF);
+            track.setCornerRadius(dp(3));
+            track.setSize(dp(5), dp(5));
+            sv.setVerticalScrollbarTrackDrawable(track);
+        }
         LinearLayout holder = new LinearLayout(this);
         holder.setOrientation(LinearLayout.VERTICAL);
         holder.setPadding(dp(12), dp(8), dp(12), dp(12));
