@@ -55,6 +55,8 @@ public class DesktopMain implements Engine.Ui {
     private JPanel pageHolder;
     private final java.util.List<JButton> actions = new java.util.ArrayList<>();
     private final java.util.List<JButton> tabs = new java.util.ArrayList<>();
+    private int connMode = DesktopNet.MODE_WIRED;
+    private final java.util.List<JToggleButton> modeBtns = new java.util.ArrayList<>();
 
     public static void main(String[] args) {
         SwingUtilities.invokeLater(() -> new DesktopMain().build());
@@ -271,6 +273,38 @@ public class DesktopMain implements Engine.Ui {
         return cb;
     }
 
+    private void modeSelector(JPanel c) {
+        c.add(label("연결 방식", DIM, 12, false));
+        c.add(Box.createVerticalStrut(4));
+        JPanel row = new JPanel(new GridLayout(1, 0, 8, 0));
+        row.setBackground(CARD);
+        row.setAlignmentX(Component.LEFT_ALIGNMENT);
+        row.setMaximumSize(new Dimension(Integer.MAX_VALUE, 44));
+        ButtonGroup g = new ButtonGroup();
+        String[] labels = {"유선 · ENET 케이블", "무선 · WiFi OBD"};
+        for (int i = 0; i < labels.length; i++) {
+            final int idx = i;
+            JToggleButton b = new JToggleButton(labels[i]);
+            b.setFocusPainted(false);
+            b.setBorder(new EmptyBorder(9, 10, 9, 10));
+            b.addActionListener(e -> { connMode = idx; styleModes(); savePrefs(); });
+            g.add(b); row.add(b); modeBtns.add(b);
+        }
+        c.add(row);
+        c.add(Box.createVerticalStrut(10));
+        styleModes();
+    }
+
+    private void styleModes() {
+        for (int i = 0; i < modeBtns.size(); i++) {
+            boolean sel = i == connMode;
+            JToggleButton b = modeBtns.get(i);
+            b.setSelected(sel);
+            b.setBackground(sel ? ACCENT : FIELD);
+            b.setForeground(sel ? Color.WHITE : TEXT);
+        }
+    }
+
     // ---------------------------------------------------------------- 페이지
 
     private JPanel pageConnect() {
@@ -281,6 +315,7 @@ public class DesktopMain implements Engine.Ui {
         ackPark = check(c1, "차량은 정차 상태에서 시동이 걸려 있어야 합니다.");
 
         JPanel c3 = card(box, "접속 정보");
+        modeSelector(c3);
         host = fieldRow(c3, "헤드유닛 IP (비우면 자동 검색)", false);
         port = fieldRow(c3, "포트 (기본 22)", false);
         user = fieldRow(c3, "계정 (예: root)", false);
@@ -392,18 +427,22 @@ public class DesktopMain implements Engine.Ui {
         final String ex = extra.getText();
         if (u.isEmpty()) { toast("계정을 넣어 주세요."); return; }
         runJob("연결", () -> {
+            final int mode = connMode;
+            final String modeName = mode == DesktopNet.MODE_WIRELESS ? "무선" : "유선";
             engine.detach();
             SwingUtilities.invokeLater(() -> setConnected(false));
             List<String> mine = DesktopNet.localIPv4();
-            SwingUtilities.invokeLater(() -> netInfo.setText("PC 주소 " + mine));
-            com.jcraft.jsch.SocketFactory sf = DesktopNet.jsch(8000);
+            List<String> modeIps = DesktopNet.localIPv4(mode);
+            SwingUtilities.invokeLater(() -> netInfo.setText(modeName + " · PC 주소 " + modeIps));
+            com.jcraft.jsch.SocketFactory sf = DesktopNet.jsch(mode == DesktopNet.MODE_WIRELESS ? 10000 : 8000);
             java.util.List<String> candidates = new java.util.ArrayList<>();
             if (!h.isEmpty()) candidates.add(h);
             if (forceScan || h.isEmpty()) {
-                List<String> pre = DesktopNet.prefixes(mine, ex);
-                step("HU 검색 중");
+                List<String> pre = DesktopNet.prefixes(mode, modeIps, ex);
+                int st = mode == DesktopNet.MODE_WIRELESS ? 800 : 400;
+                step("HU 검색 중 · " + modeName);
                 log("검색 대역: " + String.join("0/24, ", pre) + "0/24 · 포트 " + pt);
-                LinkedHashMap<String, DesktopNet.Host> found = DesktopNet.scan(pre, mine, pt, 400, (d, t) -> progress("HU 검색 중", d, t));
+                LinkedHashMap<String, DesktopNet.Host> found = DesktopNet.scan(pre, mine, pt, st, (d, t) -> progress("HU 검색 중", d, t));
                 if (found.isEmpty()) log("SSH 응답 호스트를 찾지 못했습니다.");
                 else for (java.util.Map.Entry<String, DesktopNet.Host> e : found.entrySet())
                     log("  " + e.getKey() + "  " + (e.getValue().banner.isEmpty() ? "(식별 없음)" : e.getValue().banner)
@@ -421,7 +460,7 @@ public class DesktopMain implements Engine.Ui {
             for (String cand : candidates) {
                 step("SSH 연결 중 · " + cand);
                 HuShell s;
-                try { s = HuShell.connect(cand, pt, u, pw, keys.load(), sf, 15000); }
+                try { s = HuShell.connect(cand, pt, u, pw, keys.load(), sf, mode == DesktopNet.MODE_WIRELESS ? 20000 : 15000); }
                 catch (Exception e) { log(cand + " — 로그인 실패: " + e.getMessage()); sawSsh = true; continue; }
                 sawSsh = true;
                 if (s.exists(Patch.LIVE)) {
@@ -603,6 +642,8 @@ public class DesktopMain implements Engine.Ui {
         pass.setText(prefs.get("pw", DEFAULT_HU_PW));
         extra.setText(prefs.get("extra", ""));
         usbBackup.setSelected(prefs.getBoolean("usb", false));
+        connMode = prefs.getInt("connmode", DesktopNet.MODE_WIRED);
+        styleModes();
     }
 
     private void savePrefs() {
@@ -612,5 +653,6 @@ public class DesktopMain implements Engine.Ui {
         prefs.put("pw", new String(pass.getPassword()));
         prefs.put("extra", extra.getText());
         prefs.putBoolean("usb", usbBackup != null && usbBackup.isSelected());
+        prefs.putInt("connmode", connMode);
     }
 }

@@ -28,6 +28,43 @@ final class DesktopNet {
 
     static final int BMW_DIAG_PORT = 6801;
     static final String HU_LINK_LOCAL_PREFIX = "169.254.199.";
+    static final int MODE_WIRED = 0, MODE_WIRELESS = 1;
+
+    /** 인터페이스 이름/설명으로 무선 여부를 추정한다(Windows: "Wi-Fi", 리눅스: wlan 등). */
+    static boolean isWireless(NetworkInterface ni) {
+        String s;
+        try { s = (ni.getName() + " " + ni.getDisplayName()).toLowerCase(); }
+        catch (Exception e) { s = ni.getName().toLowerCase(); }
+        return s.contains("wi-fi") || s.contains("wifi") || s.contains("wlan")
+                || s.contains("wireless") || s.contains("802.11");
+    }
+
+    /** 선택한 모드(유선/무선) 인터페이스의 IPv4 주소들. 해당 종류가 없으면 전체로 폴백. */
+    static List<String> localIPv4(int mode) {
+        List<String> match = new ArrayList<>(), all = new ArrayList<>();
+        try {
+            for (NetworkInterface ni : Collections.list(NetworkInterface.getNetworkInterfaces())) {
+                if (!ni.isUp() || ni.isLoopback()) continue;
+                boolean wl = isWireless(ni);
+                for (InetAddress a : Collections.list(ni.getInetAddresses())) {
+                    if (!(a instanceof Inet4Address)) continue;
+                    String ip = a.getHostAddress();
+                    all.add(ip);
+                    if ((mode == MODE_WIRELESS) == wl) match.add(ip);
+                }
+            }
+        } catch (Exception ignored) {}
+        return match.isEmpty() ? all : match;
+    }
+
+    /** 모드별 검색 대역: 주어진 주소들의 /24 + (유선일 때) 링크로컬 + 사용자가 넣은 대역. */
+    static List<String> prefixes(int mode, List<String> ownIpsForMode, String extra) {
+        Set<String> s = new LinkedHashSet<>();
+        for (String ip : ownIpsForMode) { String p = normalizePrefix(ip); if (p != null) s.add(p); }
+        if (mode == MODE_WIRED) s.add(HU_LINK_LOCAL_PREFIX);
+        if (extra != null) for (String e : extra.split("[,\\s]+")) { String p = normalizePrefix(e); if (p != null) s.add(p); }
+        return new ArrayList<>(s);
+    }
 
     static final class Host {
         final String banner;
