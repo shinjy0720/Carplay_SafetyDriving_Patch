@@ -234,8 +234,7 @@ public class MainActivity extends Activity implements Engine.Ui {
     private View pageConnect() {
         LinearLayout p = page();
         text(p, "시작 전 확인", 18, true);
-        TextView w = text(p, "헤드유닛 실행 파일을 바꾸는 작업이라 잘못되면 부팅이 안 될 수 있습니다. 책임은 본인에게 있으며 차량 보증에 영향을 줄 수 있습니다. "
-                + "SSH는 다른 도구로 먼저 열어 둔 상태여야 합니다.", 14, false);
+        TextView w = text(p, "SSH는 다른 도구로 미리 열어둔 상태여야 합니다.", 14, false);
         w.setTextColor(0xFFB34700);
         ackRisk = new CheckBox(this);
         ackRisk.setText("부팅 불가 위험을 이해했고 책임은 본인에게 있습니다");
@@ -299,9 +298,7 @@ public class MainActivity extends Activity implements Engine.Ui {
         updateKeyInfo();
 
         TextView about = text(p, "패치 방법 원문: PirouetteFlip — " + ORIGINAL_URL + "\n"
-                + "원문 라이선스: CC BY-NC-SA 4.0 · 이 앱도 같은 조건(비상업적 이용, 출처 표기, 동일 조건 공유)으로 배포됩니다.\n"
-                + "참고한 앱: CarPlay 안심주행 안내음 패처 v1.2.2 (CopyLeft)\n"
-                + "검증 범위: 원문 기준 BMW F33 LCI 1대(유선 연결). Wi-Fi OBD 어댑터 경로는 실차 검증 기록이 없습니다.", 12, false);
+                + "원문 라이선스: CC BY-NC-SA 4.0 · 이 앱도 같은 조건(비상업적 이용, 출처 표기, 동일 조건 공유)으로 배포됩니다.", 12, false);
         about.setTextColor(Color.GRAY);
         about.setPadding(0, dp(16), 0, 0);
         return p;
@@ -310,7 +307,7 @@ public class MainActivity extends Activity implements Engine.Ui {
     private View pageDiagnose() {
         LinearLayout p = page();
         text(p, "지원 여부 진단", 18, true);
-        text(p, "Connectivity 파일(약 7.5MB)을 휴대폰으로 받아 SHA-256과 패치 위치를 확인합니다. 원본이면 앱 폴더에 백업으로 자동 저장됩니다.", 14, false);
+        text(p, "패치 파일을 휴대폰으로 받아 차량과의 위치를 확인 합니다.", 14, false);
         action(p, "진단 시작", v -> run("진단", () -> {
             Patch.Analysis a = engine.diagnose();
             main.post(() -> diagView.setText(a.describe()));
@@ -324,8 +321,8 @@ public class MainActivity extends Activity implements Engine.Ui {
     private View pagePatch() {
         LinearLayout p = page();
         text(p, "안심주행 패치 적용", 18, true);
-        text(p, "handleAltAudioUpdate 안의 beq(19 00 00 0a)를 NOP(00 00 a0 e1)으로 바꿉니다. 단계마다 검증하고, 하나라도 어긋나면 멈춥니다. "
-                + "실제 파일은 RAM 사본을 검증한 뒤 마지막에 한 번에 교체되며, 이 교체 구간은 연결이 끊겨도 헤드유닛에서 끝까지 실행됩니다.", 14, false);
+        text(p, "패치파일을 적용합니다. 적용중 검증 실패시 적용이 중단될 수 있습니다. "
+                + "검증 완료 후 패치파일이 적용되며, 적용을 시작한 후에는 연결이 끊겨도 완료 됩니다.", 14, false);
         usbBackup = new CheckBox(this);
         usbBackup.setText("USB에도 원본을 백업합니다 (/fs/usb0)");
         p.addView(usbBackup);
@@ -347,11 +344,10 @@ public class MainActivity extends Activity implements Engine.Ui {
     private View pageFinish() {
         LinearLayout p = page();
         text(p, "적용 확인", 18, true);
-        text(p, "Connectivity는 자동 재시작되지 않으므로 재부팅해야 패치가 적용됩니다. 재부팅 전에 파일 상태를 자동으로 확인합니다. "
-                + "기존 도구에서 쓰던 재부팅 명령을 넣고, 모르면 비워 두고 볼륨 버튼을 길게 눌러 재시작해 주세요.", 14, false);
+        text(p, "헤드유닛 재부팅 전 적용상태를 확인 합니다", 14, false);
         action(p, "패치 상태 확인", v -> run("상태 확인", () -> engine.status()));
         rebootCmd = field(p, "재부팅 명령", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-        action(p, "헤드유닛 재부팅", v -> {
+        action(p, "1. 헤드유닛 재부팅", v -> {
             if (!acked()) return;
             String cmd = rebootCmd.getText().toString();
             confirmThen("헤드유닛을 재부팅합니다.\n명령: " + (cmd.trim().isEmpty() ? "(비어 있음)" : cmd), () -> run("재부팅", () -> {
@@ -359,16 +355,11 @@ public class MainActivity extends Activity implements Engine.Ui {
                 main.post(() -> setConnected(false));
             }));
         });
-        action(p, "강제 재부팅 (ECU 리셋 · 버튼 재시작 불가 차량용)", v -> sendEcuReset());
-        text(p, "볼륨 버튼 재시작이 안 되는 차량(MINI 등)용입니다. 진단 채널(6801)로 재시작 명령(UDS ECU 리셋)을 한 번 보냅니다. "
-                + "유선 ENET 또는 6801을 전달하는 Wi-Fi 어댑터가 연결돼 있어야 하고, 반드시 주차·시동 ON 상태에서만 쓰세요. 실차 검증 전 기능이라 처음엔 주의해서 쓰세요.", 13, false);
-        text(p, "재부팅 후 목적지 없이 CarPlay 내비를 띄우고 안내음이 나는지 들어 보세요. 음악·전화·순정 내비도 함께 확인해 주세요. "
-                + "로그는 빨리 밀리므로 안내음이 나온 직후 10초 안에 아래 버튼을 누르세요. sourceID=23 → sinkID=4 연결이 보이면 정상입니다.", 14, false);
+        action(p, "2. 1번으로 안될 시 재부팅", v -> sendEcuReset());
         action(p, "안내음 로그 보기", v -> run("로그 확인", () -> {
             String t = engine.guidanceLog();
             log(t);
         }));
-        text(p, "펌웨어 업데이트나 코딩으로 Connectivity가 교체되면 패치는 사라집니다.", 13, false);
         return p;
     }
 
@@ -459,20 +450,7 @@ public class MainActivity extends Activity implements Engine.Ui {
     }
 
     private void updateModeHelp() {
-        switch (mode()) {
-            case NetTools.MODE_WIFI:
-                modeHelp.setText("Wi-Fi OBD(ENET) 어댑터를 OBD 포트에 꽂고, 휴대폰을 어댑터의 Wi-Fi에 먼저 연결하세요. "
-                        + "'인터넷 없음' 알림이 뜨면 '연결 유지'를 고르세요. 모바일 데이터가 켜져 있어도 앱은 Wi-Fi 쪽으로만 접속합니다.\n"
-                        + "어댑터마다 헤드유닛 SSH(22번)를 그대로 전달하는지 다릅니다. 자동 검색에서 헤드유닛이 안 보이면 이 어댑터로는 어렵습니다. "
-                        + "무선은 끊길 수 있으니 휴대폰을 차 안에 두고, 화면이 꺼지지 않게 해 주세요.");
-                break;
-            case NetTools.MODE_DEFAULT:
-                modeHelp.setText("특정 네트워크에 묶지 않고 휴대폰의 기본 경로로 접속합니다. 헤드유닛 IP를 직접 넣어 주세요.");
-                break;
-            default:
-                modeHelp.setText("USB-이더넷 어댑터와 OBD-ENET 케이블로 휴대폰과 차량을 연결하고, 시동(또는 ACC)을 켠 뒤 접속해 주세요. "
-                        + "Wi-Fi·모바일 데이터가 켜져 있어도 이더넷 쪽으로 접속합니다.");
-        }
+        modeHelp.setText("");
     }
 
     // ------------------------------------------------------------------ 연결
