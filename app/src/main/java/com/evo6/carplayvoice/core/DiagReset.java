@@ -21,9 +21,14 @@ public final class DiagReset {
     public static final int CW_ACK = 0x0002;
     public static final byte[] UDS_ECU_RESET = {0x11, 0x01}; // ECUReset, hardReset
 
-    /** ECU 리셋 요청 프레임. */
+    /** ECU 리셋 요청 프레임 (하드 리셋 0x01). */
     public static byte[] ecuResetFrame() {
-        return frame(CW_REQUEST, TESTER, ECU_HEAD_UNIT, UDS_ECU_RESET);
+        return ecuResetFrame(0x01);
+    }
+
+    /** ECU 리셋 요청 프레임. sub: 0x01 하드, 0x02 keyOffOn, 0x03 소프트. */
+    public static byte[] ecuResetFrame(int sub) {
+        return frame(CW_REQUEST, TESTER, ECU_HEAD_UNIT, new byte[]{0x11, (byte) sub});
     }
 
     public static byte[] frame(int controlWord, int src, int tgt, byte[] uds) {

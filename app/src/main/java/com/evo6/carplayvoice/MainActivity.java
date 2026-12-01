@@ -77,7 +77,7 @@ public class MainActivity extends Activity implements Engine.Ui {
     private ProgressBar progBar;
     private CheckBox ackRisk, ackPark, usbBackup;
     private RadioGroup modeGroup;
-    private EditText host, port, user, pass, extra, rebootCmd;
+    private EditText host, port, user, pass, extra;
     private final List<View> pages = new ArrayList<>();
     private final List<TextView> tabs = new ArrayList<>();
     private final StringBuilder logText = new StringBuilder();
@@ -260,6 +260,26 @@ public class MainActivity extends Activity implements Engine.Ui {
         return p;
     }
 
+    /** 여러 카드를 담는 투명 세로 컨테이너(한 탭 = 여러 블록). */
+    private LinearLayout pageBox() {
+        LinearLayout p = new LinearLayout(this);
+        p.setOrientation(LinearLayout.VERTICAL);
+        pages.add(p);
+        return p;
+    }
+
+    /** 컨테이너 안에 둥근 카드 블록 하나를 추가하고 반환. */
+    private LinearLayout card(LinearLayout box) {
+        LinearLayout c = new LinearLayout(this);
+        c.setOrientation(LinearLayout.VERTICAL);
+        c.setBackground(round(CARD, LINE, 14));
+        c.setPadding(dp(18), dp(16), dp(18), dp(16));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.bottomMargin = dp(12);
+        box.addView(c, lp);
+        return c;
+    }
+
     private TextView text(LinearLayout p, String s, int sizeSp, boolean bold) {
         TextView t = new TextView(this);
         t.setText(s);
@@ -306,30 +326,35 @@ public class MainActivity extends Activity implements Engine.Ui {
         b.setBackground(horiz ? round(FIELD, LINE, 10) : round(ACCENT, 0, 10));
         b.setOnClickListener(l);
         LinearLayout.LayoutParams lp = horiz
-                ? new LinearLayout.LayoutParams(0, dp(46), 1f)
-                : new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48));
-        lp.topMargin = dp(horiz ? 2 : 8);
-        if (horiz) lp.rightMargin = dp(6);
+                ? new LinearLayout.LayoutParams(0, dp(48), 1f)
+                : new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(50));
+        lp.topMargin = dp(horiz ? 4 : 12);
+        if (horiz) lp.rightMargin = dp(8);
         p.addView(b, lp);
         actions.add(b);
         return b;
     }
 
     private View pageConnect() {
-        LinearLayout p = page();
-        text(p, "시작 전 확인", 18, true);
-        TextView w = text(p, "SSH는 다른 도구로 미리 열어둔 상태여야 합니다.", 14, false);
+        LinearLayout box = pageBox();
+
+        // 블록 1: 시작 전 확인
+        LinearLayout c1 = card(box);
+        text(c1, "시작 전 확인", 18, true);
+        TextView w = text(c1, "SSH는 다른 도구로 미리 열어둔 상태여야 합니다.", 14, false);
         w.setTextColor(WARNC);
         ackRisk = new CheckBox(this);
         ackRisk.setText("부팅 불가 위험을 이해했고 책임은 본인에게 있습니다");
         tint(ackRisk);
-        p.addView(ackRisk);
+        c1.addView(ackRisk);
         ackPark = new CheckBox(this);
         ackPark.setText("차량은 정차 상태이고, 작업 중 시동을 끄지 않습니다");
         tint(ackPark);
-        p.addView(ackPark);
+        c1.addView(ackPark);
 
-        text(p, "헤드유닛 연결", 18, true);
+        // 블록 2: 헤드유닛 연결 방식
+        LinearLayout c2 = card(box);
+        text(c2, "헤드유닛 연결", 18, true);
         modeGroup = new RadioGroup(this);
         String[] modes = {"유선 · USB-이더넷 어댑터 + OBD-ENET 케이블", "무선 · Wi-Fi OBD(ENET) 어댑터", "휴대폰 기본 네트워크 (주소 직접 지정)"};
         for (int i = 0; i < modes.length; i++) {
@@ -340,30 +365,34 @@ public class MainActivity extends Activity implements Engine.Ui {
             modeGroup.addView(rb);
         }
         modeGroup.setOnCheckedChangeListener((g, id) -> updateModeHelp());
-        p.addView(modeGroup);
-        modeHelp = text(p, "", 13, false);
+        c2.addView(modeGroup);
+        modeHelp = text(c2, "", 13, false);
 
-        host = field(p, "헤드유닛 IP (비우면 자동 검색)", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
-        port = field(p, "포트 (기본 22)", InputType.TYPE_CLASS_NUMBER);
-        user = field(p, "계정 (예: root)", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-        pass = field(p, "비밀번호", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        extra = field(p, "추가 검색 대역 (선택, 예: 192.168.16.)", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
-
+        // 블록 3: 접속 정보 + 연결 버튼
+        LinearLayout c3 = card(box);
+        text(c3, "접속 정보", 18, true);
+        host = field(c3, "헤드유닛 IP (비우면 자동 검색)", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        port = field(c3, "포트 (기본 22)", InputType.TYPE_CLASS_NUMBER);
+        user = field(c3, "계정 (예: root)", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        pass = field(c3, "비밀번호", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        extra = field(c3, "추가 검색 대역 (선택, 예: 192.168.16.)", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
-        p.addView(row);
+        c3.addView(row);
         action(row, "연결", v -> connect(false));
         action(row, "자동 검색", v -> connect(true));
         action(row, "연결 끊기", v -> run("연결 끊기", () -> { engine.detach(); log("연결을 끊었습니다."); }));
-        netInfo = text(p, "", 13, false);
+        netInfo = text(c3, "", 13, false);
 
-        text(p, "SSH 키 (선택)", 16, true);
-        text(p, "SSH를 연 도구에 따라 헤드유닛이 비밀번호 대신 키로만 로그인을 받을 수 있습니다. "
+        // 블록 4: SSH 키 (선택)
+        LinearLayout c4 = card(box);
+        text(c4, "SSH 키 (선택)", 18, true);
+        text(c4, "SSH를 연 도구에 따라 헤드유닛이 비밀번호 대신 키로만 로그인을 받을 수 있습니다. "
                 + "그럴 때는 아래 '앱 공개키 복사'로 이 앱의 공개키를 헤드유닛에 등록하거나, 가지고 있는 개인키 파일을 가져오세요. "
                 + "키가 있으면 키 로그인을 먼저 시도하고, 안 되면 비밀번호로 시도합니다.", 13, false);
         LinearLayout krow = new LinearLayout(this);
         krow.setOrientation(LinearLayout.HORIZONTAL);
-        p.addView(krow);
+        c4.addView(krow);
         action(krow, "앱 공개키 복사", v -> run("공개키", () -> {
             String pk = keys.appPublicKey();
             main.post(() -> {
@@ -381,14 +410,14 @@ public class MainActivity extends Activity implements Engine.Ui {
             startActivityForResult(i, REQ_IMPORT_KEY);
         });
         action(krow, "가져온 키 삭제", v -> { keys.deleteUser(); updateKeyInfo(); toast("가져온 키를 삭제했습니다."); });
-        keyInfo = text(p, "", 13, false);
+        keyInfo = text(c4, "", 13, false);
         updateKeyInfo();
 
-        TextView about = text(p, "패치 방법 원문: PirouetteFlip — " + ORIGINAL_URL + "\n"
+        TextView about = text(c4, "패치 방법 원문: PirouetteFlip — " + ORIGINAL_URL + "\n"
                 + "원문 라이선스: CC BY-NC-SA 4.0 · 이 앱도 같은 조건(비상업적 이용, 출처 표기, 동일 조건 공유)으로 배포됩니다.", 12, false);
         about.setTextColor(Color.GRAY);
         about.setPadding(0, dp(16), 0, 0);
-        return p;
+        return box;
     }
 
     private View pageDiagnose() {
@@ -430,31 +459,31 @@ public class MainActivity extends Activity implements Engine.Ui {
     }
 
     private View pageFinish() {
-        LinearLayout p = page();
-        text(p, "적용 확인", 18, true);
-        text(p, "헤드유닛 재부팅 전 적용상태를 확인 합니다", 14, false);
-        action(p, "패치 상태 확인", v -> run("상태 확인", () -> engine.status()));
-        rebootCmd = field(p, "재부팅 명령", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-        action(p, "1. 헤드유닛 재부팅", v -> {
-            if (!acked()) return;
-            String cmd = rebootCmd.getText().toString();
-            confirmThen("헤드유닛을 재부팅합니다.\n명령: " + (cmd.trim().isEmpty() ? "(비어 있음)" : cmd), () -> run("재부팅", () -> {
-                engine.reboot(cmd);
-                main.post(() -> setConnected(false));
-            }));
-        });
-        action(p, "2. 1번으로 안될 시 재부팅", v -> sendEcuReset());
-        action(p, "안내음 로그 보기", v -> run("로그 확인", () -> {
+        LinearLayout box = pageBox();
+
+        // 블록 1: 적용 확인
+        LinearLayout c1 = card(box);
+        text(c1, "적용 확인", 18, true);
+        text(c1, "헤드유닛 재부팅 전 적용상태를 확인 합니다", 14, false);
+        action(c1, "패치 상태 확인", v -> run("상태 확인", () -> engine.status()));
+        text(c1, "재부팅 후 안내음 로그를 확인하고자 하면 눌러주세요", 14, false);
+        action(c1, "안내음 로그 보기", v -> run("로그 확인", () -> {
             String t = engine.guidanceLog();
             log(t);
         }));
-        return p;
+
+        // 블록 2: 재부팅
+        LinearLayout c2 = card(box);
+        text(c2, "재부팅", 18, true);
+        action(c2, "1. 헤드유닛 재부팅", v -> sendEcuReset(0x01, "헤드유닛 재부팅"));
+        action(c2, "2. 1번으로 안될 시 재부팅", v -> sendEcuReset(0x02, "재부팅(대체 방식)"));
+        return box;
     }
 
-    /** 진단 채널(HSFZ 6801)로 UDS ECU 리셋을 보내 헤드유닛을 재시작한다. */
-    private void sendEcuReset() {
+    /** 진단 채널(HSFZ 6801)로 UDS ECU 리셋을 보내 헤드유닛을 재시작한다. sub: 0x01 하드, 0x02 keyOffOn. */
+    private void sendEcuReset(int sub, String title) {
         if (!acked()) return;
-        confirmThen("헤드유닛을 진단 명령(ECU 리셋)으로 재시작합니다.\n\n"
+        confirmThen(title + " — 진단 명령(ECU 리셋)으로 재시작합니다.\n\n"
                 + "· 반드시 주차 상태 · 시동(ACC) ON\n"
                 + "· 다른 진단/코딩 도구를 연결하지 마세요\n"
                 + "· 화면·내비·오디오·블루투스가 잠깐 끊깁니다\n"
@@ -467,9 +496,9 @@ public class MainActivity extends Activity implements Engine.Ui {
                 byte[] resp;
                 try (java.net.Socket s = NetTools.open(n, ip, DiagReset.PORT, 6000)) {
                     s.setSoTimeout(6000);
-                    s.getOutputStream().write(DiagReset.ecuResetFrame());
+                    s.getOutputStream().write(DiagReset.ecuResetFrame(sub));
                     s.getOutputStream().flush();
-                    log("UDS ECUReset 11 01 → ECU 0x63 전송");
+                    log(String.format("UDS ECUReset 11 %02X → ECU 0x63 전송", sub));
                     java.io.ByteArrayOutputStream b = new java.io.ByteArrayOutputStream();
                     byte[] buf = new byte[256];
                     long t0 = System.currentTimeMillis();
@@ -855,7 +884,6 @@ public class MainActivity extends Activity implements Engine.Ui {
         user.setText(prefs.getString("user", "root"));
         pass.setText(prefs.getString("pass", DEFAULT_HU_PW));
         extra.setText(prefs.getString("extra", ""));
-        rebootCmd.setText(prefs.getString("reboot", ""));
         usbBackup.setChecked(prefs.getBoolean("usb", true));
         updateModeHelp();
     }
@@ -864,7 +892,7 @@ public class MainActivity extends Activity implements Engine.Ui {
         prefs.edit().putInt("mode", mode()).putString("host", host.getText().toString().trim())
                 .putInt("port", parsePort()).putString("user", user.getText().toString().trim())
                 .putString("pass", pass.getText().toString()).putString("extra", extra.getText().toString())
-                .putString("reboot", rebootCmd.getText().toString()).putBoolean("usb", usbBackup.isChecked()).apply();
+                .putBoolean("usb", usbBackup.isChecked()).apply();
     }
 
     private void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_LONG).show(); }
