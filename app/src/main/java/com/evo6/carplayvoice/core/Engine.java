@@ -115,7 +115,8 @@ public final class Engine {
         final long len = original.length;
 
         ui.step("라이브 파일 재확인");
-        if (s.size(LIVE) != len || !same(s.readBlocks(LIVE, a.regionBlock(), 5), a.patternOrig()))
+        final int regBlocks = a.patternOrig().length / 4;  // 서명 길이에 맞춰 읽는다(20/24바이트)
+        if (s.size(LIVE) != len || !same(s.readBlocks(LIVE, a.regionBlock(), regBlocks), a.patternOrig()))
             throw new Abort("라이브 파일이 진단 이후 바뀌었습니다. 다시 진단해 주세요.");
         ui.log("라이브 파일은 진단 때의 원본 그대로입니다.");
 
@@ -147,7 +148,7 @@ public final class Engine {
         if (!r.ok()) throw new Abort("RAM 복사 실패: " + r.err);
         r = s.exec("dd if=" + SHM_NOP + " of=" + SHM_PATCHED + " bs=4 seek=" + a.beqBlock() + " conv=notrunc 2>/dev/null");
         boolean good = r.ok() && s.size(SHM_PATCHED) == len
-                && same(s.readBlocks(SHM_PATCHED, a.regionBlock(), 5), a.patternPatched())
+                && same(s.readBlocks(SHM_PATCHED, a.regionBlock(), regBlocks), a.patternPatched())
                 && expSha.equals(Patch.sha256(s.download(SHM_PATCHED, len, prog("패치본 전체 해시 검증"))));
         if (!good) {
             ui.log("헤드유닛에서 만든 패치본이 예상과 다릅니다. 휴대폰에서 만든 패치본을 직접 전송합니다.");
@@ -186,7 +187,7 @@ public final class Engine {
         ui.step("교체 결과 확인");
         boolean liveOk = s.size(LIVE) == len
                 && expSha.equals(Patch.sha256(s.download(LIVE, len, prog("새 파일 전체 해시 검증"))));
-        boolean origOk = s.size(ORIG) == len && same(s.readBlocks(ORIG, a.regionBlock(), 5), a.patternOrig());
+        boolean origOk = s.size(ORIG) == len && same(s.readBlocks(ORIG, a.regionBlock(), regBlocks), a.patternOrig());
         if (!liveOk) {
             ui.log("교체된 파일 확인에 실패했습니다. Connectivity.orig 로 되돌립니다.");
             if (!origOk) throw new Abort("Connectivity.orig 확인에도 실패했습니다. 재부팅하지 마시고 '복원·도구'의 파일 복원을 써 주세요.");
