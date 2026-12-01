@@ -347,11 +347,11 @@ public class MainActivity extends Activity implements Engine.Ui {
         TextView w = text(c1, "SSH는 다른 도구로 미리 열어둔 상태여야 합니다.", 14, false);
         w.setTextColor(WARNC);
         ackRisk = new CheckBox(this);
-        ackRisk.setText("부팅 불가 위험을 이해했고 책임은 본인에게 있습니다");
+        ackRisk.setText("이 작업은 헤드유닛 고장의 위험이 있고, 작업의 책임은 본인에게 있습니다.");
         tint(ackRisk);
         c1.addView(ackRisk);
         ackPark = new CheckBox(this);
-        ackPark.setText("차량은 정차 상태이고, 작업 중 시동을 끄지 않습니다");
+        ackPark.setText("차량은 정차 상태에서 시동이 걸려 있어야 합니다.");
         tint(ackPark);
         c1.addView(ackPark);
 

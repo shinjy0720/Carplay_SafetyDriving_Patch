@@ -1,0 +1,616 @@
+package com.evo6.carplayvoice.desktop;
+
+import com.evo6.carplayvoice.SshKeys;
+import com.evo6.carplayvoice.core.DiagReset;
+import com.evo6.carplayvoice.core.Engine;
+import com.evo6.carplayvoice.core.HuShell;
+import com.evo6.carplayvoice.core.Patch;
+
+import javax.swing.*;
+import javax.swing.border.EmptyBorder;
+import java.awt.*;
+import java.io.File;
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.prefs.Preferences;
+
+/**
+ * MINI 카플레이 안심주행 패치 — 데스크톱(Windows) 버전.
+ * 핵심 로직(Patch/HuShell/Engine/DiagReset/SshKeys)은 안드로이드 앱과 공유한다.
+ */
+public class DesktopMain implements Engine.Ui {
+
+    static final String VERSION = "1.0";
+    static final String DEFAULT_HU_PW = "ts&SK412";
+
+    // 다크 팔레트 (안드로이드 앱과 동일 톤)
+    static final Color BG = new Color(0x0E1420), CARD = new Color(0x1A2231), FIELD = new Color(0x232C3D),
+            LINE = new Color(0x2B3649), ACCENT = new Color(0x4A86F7), TEXT = new Color(0xE7ECF4),
+            DIM = new Color(0x95A3BA), OKC = new Color(0x1E8E3E), BADC = new Color(0xD32F2F), WARNC = new Color(0xE8A33D);
+
+    private final Preferences prefs = Preferences.userRoot().node("com/evo6/carplayvoice");
+    private final ExecutorService worker = Executors.newSingleThreadExecutor();
+    private final SimpleDateFormat ts = new SimpleDateFormat("HH:mm:ss", Locale.KOREA);
+    private final File baseDir = new File(System.getProperty("user.home"), ".mini-carplay-patch");
+    private final File backupDir = new File(baseDir, "backups");
+    private Engine engine;
+    private SshKeys keys;
+    private volatile boolean busy;
+
+    private JFrame frame;
+    private JLabel status;
+    private JTextArea logArea;
+    private JProgressBar progBar;
+    private JLabel progLabel, keyInfo, diagView, netInfo;
+    private JCheckBox ackRisk, ackPark, usbBackup;
+    private JTextField host, port, user, extra;
+    private JPasswordField pass;
+    private CardLayout cards;
+    private JPanel pageHolder;
+    private final java.util.List<JButton> actions = new java.util.ArrayList<>();
+    private final java.util.List<JButton> tabs = new java.util.ArrayList<>();
+
+    public static void main(String[] args) {
+        SwingUtilities.invokeLater(() -> new DesktopMain().build());
+    }
+
+    private void build() {
+        backupDir.mkdirs();
+        engine = new Engine(this, backupDir);
+        keys = new SshKeys(new File(baseDir, "ssh"));
+
+        frame = new JFrame("MINI 카플레이 안심주행 패치");
+        frame.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
+        frame.setSize(760, 900);
+        frame.setLocationRelativeTo(null);
+        frame.getContentPane().setBackground(BG);
+        frame.setLayout(new BorderLayout());
+
+        frame.add(header(), BorderLayout.NORTH);
+
+        JPanel center = new JPanel(new BorderLayout());
+        center.setBackground(BG);
+        center.add(tabBar(), BorderLayout.NORTH);
+        cards = new CardLayout();
+        pageHolder = new JPanel(cards);
+        pageHolder.setBackground(BG);
+        pageHolder.add(wrapScroll(pageConnect()), "0");
+        pageHolder.add(wrapScroll(pageDiagnose()), "1");
+        pageHolder.add(wrapScroll(pagePatch()), "2");
+        pageHolder.add(wrapScroll(pageFinish()), "3");
+        pageHolder.add(wrapScroll(pageRestore()), "4");
+        center.add(pageHolder, BorderLayout.CENTER);
+        frame.add(center, BorderLayout.CENTER);
+
+        frame.add(bottom(), BorderLayout.SOUTH);
+
+        loadPrefs();
+        showPage(0);
+        setConnected(false);
+        frame.setVisible(true);
+        log("MINI 카플레이 안심주행 패치 (PC) v" + VERSION + " 시작");
+        log("백업 폴더: " + backupDir.getAbsolutePath());
+    }
+
+    // ---------------------------------------------------------------- 공통 UI
+
+    private JScrollPane wrapScroll(JComponent c) {
+        JScrollPane sp = new JScrollPane(c);
+        sp.setBorder(null);
+        sp.getViewport().setBackground(BG);
+        sp.getVerticalScrollBar().setUnitIncrement(16);
+        return sp;
+    }
+
+    private JPanel header() {
+        JPanel h = new JPanel();
+        h.setLayout(new BoxLayout(h, BoxLayout.Y_AXIS));
+        h.setBackground(BG);
+        h.setBorder(new EmptyBorder(14, 16, 8, 16));
+        h.add(label("MINI 카플레이 안심주행 패치", TEXT, 18, true));
+        h.add(label("NBT EVO ID6", ACCENT, 12, true));
+        h.add(label("Made by 'I Love Mini' Musthav", DIM, 11, false));
+        status = label("연결 안 됨", Color.WHITE, 15, true);
+        status.setOpaque(true);
+        status.setHorizontalAlignment(SwingConstants.CENTER);
+        status.setBorder(new EmptyBorder(8, 12, 8, 12));
+        status.setAlignmentX(Component.LEFT_ALIGNMENT);
+        status.setMaximumSize(new Dimension(Integer.MAX_VALUE, 40));
+        h.add(Box.createVerticalStrut(8));
+        h.add(status);
+        return h;
+    }
+
+    private JPanel tabBar() {
+        JPanel row = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 4));
+        row.setBackground(BG);
+        String[] names = {"1 연결", "2 진단", "3 패치", "4 마무리", "↺ 복원·도구"};
+        for (int i = 0; i < names.length; i++) {
+            final int idx = i;
+            JButton t = new JButton(names[i]);
+            t.setFocusPainted(false);
+            t.setBorder(new EmptyBorder(8, 16, 8, 16));
+            t.addActionListener(e -> showPage(idx));
+            tabs.add(t);
+            row.add(t);
+        }
+        return row;
+    }
+
+    private JPanel bottom() {
+        JPanel b = new JPanel(new BorderLayout());
+        b.setBackground(BG);
+        b.setBorder(new EmptyBorder(8, 16, 10, 16));
+        JPanel top = new JPanel(new BorderLayout());
+        top.setBackground(BG);
+        progLabel = label("대기", DIM, 12, false);
+        top.add(progLabel, BorderLayout.WEST);
+        JButton copy = new JButton("로그 복사");
+        styleBtn(copy, false, false);
+        copy.addActionListener(e -> {
+            Toolkit.getDefaultToolkit().getSystemClipboard()
+                    .setContents(new java.awt.datatransfer.StringSelection(logArea.getText()), null);
+            toast("로그를 복사했습니다.");
+        });
+        top.add(copy, BorderLayout.EAST);
+        b.add(top, BorderLayout.NORTH);
+        progBar = new JProgressBar(0, 1000);
+        progBar.setForeground(ACCENT);
+        progBar.setBackground(FIELD);
+        b.add(progBar, BorderLayout.CENTER);
+        logArea = new JTextArea(10, 20);
+        logArea.setEditable(false);
+        logArea.setBackground(new Color(0x0A0F18));
+        logArea.setForeground(TEXT);
+        logArea.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 12));
+        JScrollPane sp = new JScrollPane(logArea);
+        sp.setPreferredSize(new Dimension(100, 180));
+        sp.setBorder(BorderFactory.createLineBorder(LINE));
+        b.add(sp, BorderLayout.SOUTH);
+        return b;
+    }
+
+    private JLabel label(String s, Color c, int size, boolean bold) {
+        JLabel l = new JLabel("<html>" + s.replace("\n", "<br>") + "</html>");
+        l.setForeground(c);
+        l.setFont(new Font("Dialog", bold ? Font.BOLD : Font.PLAIN, size));
+        l.setAlignmentX(Component.LEFT_ALIGNMENT);
+        return l;
+    }
+
+    private JPanel card(JPanel box, String title) {
+        JPanel c = new JPanel();
+        c.setLayout(new BoxLayout(c, BoxLayout.Y_AXIS));
+        c.setBackground(CARD);
+        c.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(LINE), new EmptyBorder(16, 18, 16, 18)));
+        c.setAlignmentX(Component.LEFT_ALIGNMENT);
+        c.setMaximumSize(new Dimension(Integer.MAX_VALUE, Integer.MAX_VALUE));
+        if (title != null) { c.add(label(title, TEXT, 17, true)); c.add(Box.createVerticalStrut(6)); }
+        box.add(c);
+        box.add(Box.createVerticalStrut(12));
+        return c;
+    }
+
+    private JPanel pageBox() {
+        JPanel p = new JPanel();
+        p.setLayout(new BoxLayout(p, BoxLayout.Y_AXIS));
+        p.setBackground(BG);
+        p.setBorder(new EmptyBorder(8, 12, 12, 12));
+        return p;
+    }
+
+    private void desc(JPanel c, String s, Color col) {
+        JLabel l = label(s, col, 13, false);
+        l.setMaximumSize(new Dimension(680, 100));
+        c.add(l);
+        c.add(Box.createVerticalStrut(4));
+    }
+
+    private JTextField fieldRow(JPanel c, String hint, boolean password) {
+        c.add(label(hint, DIM, 12, false));
+        JTextField f = password ? new JPasswordField() : new JTextField();
+        f.setBackground(FIELD); f.setForeground(TEXT); f.setCaretColor(TEXT);
+        f.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createLineBorder(LINE), new EmptyBorder(8, 10, 8, 10)));
+        f.setMaximumSize(new Dimension(Integer.MAX_VALUE, 40));
+        f.setAlignmentX(Component.LEFT_ALIGNMENT);
+        c.add(f);
+        c.add(Box.createVerticalStrut(8));
+        return f;
+    }
+
+    private void styleBtn(JButton b, boolean primary, boolean danger) {
+        b.setFocusPainted(false);
+        b.setForeground(primary || danger ? Color.WHITE : TEXT);
+        b.setBackground(danger ? BADC : primary ? ACCENT : FIELD);
+        b.setBorder(new EmptyBorder(10, 14, 10, 14));
+    }
+
+    private JButton btn(JPanel c, String label, boolean primary, boolean danger, Runnable onClick) {
+        JButton b = new JButton(label);
+        styleBtn(b, primary, danger);
+        b.setAlignmentX(Component.LEFT_ALIGNMENT);
+        b.setMaximumSize(new Dimension(Integer.MAX_VALUE, 46));
+        b.addActionListener(e -> onClick.run());
+        c.add(b);
+        c.add(Box.createVerticalStrut(10));
+        actions.add(b);
+        return b;
+    }
+
+    private JPanel btnRow(JPanel c) {
+        JPanel r = new JPanel(new GridLayout(1, 0, 8, 0));
+        r.setBackground(CARD);
+        r.setAlignmentX(Component.LEFT_ALIGNMENT);
+        r.setMaximumSize(new Dimension(Integer.MAX_VALUE, 46));
+        c.add(r);
+        c.add(Box.createVerticalStrut(10));
+        return r;
+    }
+
+    private JButton rowBtn(JPanel row, String label, Runnable onClick) {
+        JButton b = new JButton(label);
+        styleBtn(b, false, false);
+        b.addActionListener(e -> onClick.run());
+        row.add(b);
+        actions.add(b);
+        return b;
+    }
+
+    private JCheckBox check(JPanel c, String label) {
+        JCheckBox cb = new JCheckBox(label);
+        cb.setBackground(CARD); cb.setForeground(TEXT);
+        cb.setAlignmentX(Component.LEFT_ALIGNMENT);
+        c.add(cb);
+        return cb;
+    }
+
+    // ---------------------------------------------------------------- 페이지
+
+    private JPanel pageConnect() {
+        JPanel box = pageBox();
+        JPanel c1 = card(box, "시작 전 확인");
+        desc(c1, "SSH는 다른 도구로 미리 열어둔 상태여야 합니다.", WARNC);
+        ackRisk = check(c1, "이 작업은 헤드유닛 고장의 위험이 있고, 작업의 책임은 본인에게 있습니다.");
+        ackPark = check(c1, "차량은 정차 상태에서 시동이 걸려 있어야 합니다.");
+
+        JPanel c3 = card(box, "접속 정보");
+        host = fieldRow(c3, "헤드유닛 IP (비우면 자동 검색)", false);
+        port = fieldRow(c3, "포트 (기본 22)", false);
+        user = fieldRow(c3, "계정 (예: root)", false);
+        pass = (JPasswordField) fieldRow(c3, "비밀번호", true);
+        extra = fieldRow(c3, "추가 검색 대역 (선택, 예: 192.168.16.)", false);
+        c3.add(Box.createVerticalStrut(8));
+        JPanel row = btnRow(c3);
+        rowBtn(row, "연결", () -> connect(false));
+        rowBtn(row, "자동 검색", () -> connect(true));
+        rowBtn(row, "연결 끊기", () -> runJob("연결 끊기", () -> { engine.detach(); log("연결을 끊었습니다."); }));
+        netInfo = label("", DIM, 12, false);
+        c3.add(netInfo);
+
+        JPanel c4 = card(box, "SSH 키 (선택)");
+        desc(c4, "헤드유닛이 비밀번호 대신 키로만 로그인을 받을 때 씁니다. '앱 공개키 복사'로 이 앱 공개키를 등록하거나 개인키를 가져오세요.", DIM);
+        JPanel krow = btnRow(c4);
+        rowBtn(krow, "앱 공개키 복사", () -> runJob("공개키", () -> {
+            String pk = keys.appPublicKey();
+            Toolkit.getDefaultToolkit().getSystemClipboard().setContents(new java.awt.datatransfer.StringSelection(pk), null);
+            log("앱 공개키(헤드유닛 authorized_keys에 등록):\n" + pk);
+            SwingUtilities.invokeLater(() -> { toast("공개키를 복사했습니다."); updateKeyInfo(); });
+        }));
+        rowBtn(krow, "개인키 가져오기…", this::importKey);
+        rowBtn(krow, "가져온 키 삭제", () -> { keys.deleteUser(); updateKeyInfo(); toast("가져온 키를 삭제했습니다."); });
+        keyInfo = label("", DIM, 12, false);
+        c4.add(keyInfo);
+        updateKeyInfo();
+        desc(c4, "패치 방법 원문: PirouetteFlip · CC BY-NC-SA 4.0 (비상업·출처표기·동일조건)", DIM);
+        return box;
+    }
+
+    private JPanel pageDiagnose() {
+        JPanel box = pageBox();
+        JPanel c = card(box, "지원 여부 진단");
+        desc(c, "패치 파일을 PC로 받아 차량과의 위치를 확인합니다.", DIM);
+        btn(c, "진단 시작", true, false, () -> runJob("진단", () -> {
+            Patch.Analysis a = engine.diagnose();
+            SwingUtilities.invokeLater(() -> diagView.setText("<html>" + a.describe().replace("\n", "<br>") + "</html>"));
+        }));
+        btn(c, "백업 내보내기…", false, false, this::exportBackup);
+        diagView = label("아직 진단하지 않았습니다", TEXT, 14, true);
+        c.add(diagView);
+        return box;
+    }
+
+    private JPanel pagePatch() {
+        JPanel box = pageBox();
+        JPanel c = card(box, "안심주행 패치 적용");
+        desc(c, "패치파일을 적용합니다. 검증 실패 시 중단되며, 적용 시작 후에는 연결이 끊겨도 완료됩니다.", DIM);
+        usbBackup = check(c, "USB에도 원본을 백업합니다 (/fs/usb0)");
+        c.add(Box.createVerticalStrut(8));
+        btn(c, "패치 적용", true, false, () -> {
+            if (!acked()) return;
+            if (!confirm("헤드유닛의 Connectivity를 패치합니다.\n작업 중 앱을 닫거나 연결을 끊지 마세요. 진행할까요?")) return;
+            runJob("패치", () -> {
+                engine.patch(usbBackup.isSelected());
+                SwingUtilities.invokeLater(() -> info("패치 완료", "패치가 끝났고 교체 파일까지 검증했습니다. '마무리'에서 재부팅해 주세요."));
+            });
+        });
+        return box;
+    }
+
+    private JPanel pageFinish() {
+        JPanel box = pageBox();
+        JPanel c1 = card(box, "적용 확인");
+        desc(c1, "헤드유닛 재부팅 전 적용상태를 확인합니다", DIM);
+        btn(c1, "패치 상태 확인", true, false, () -> runJob("상태 확인", () -> engine.status()));
+        desc(c1, "재부팅 후 안내음 로그를 확인하고자 하면 눌러주세요", DIM);
+        btn(c1, "안내음 로그 보기", false, false, () -> runJob("로그 확인", () -> log(engine.guidanceLog())));
+
+        JPanel c2 = card(box, "재부팅");
+        btn(c2, "1. 헤드유닛 재부팅", true, false, () -> ecuReset(0x01, "헤드유닛 재부팅"));
+        btn(c2, "2. 1번으로 안될 시 재부팅", false, false, () -> ecuReset(0x02, "재부팅(대체 방식)"));
+        return box;
+    }
+
+    private JPanel pageRestore() {
+        JPanel box = pageBox();
+        JPanel c = card(box, "원본 복원");
+        desc(c, "복원 전 현재 파일과 같은 펌웨어인지 비교하며, 복원 후에는 재부팅해 주세요.", DIM);
+        btn(c, "차량 내부 백업(Connectivity.orig)으로 복원", false, true, () -> { if (acked()) runJob("복원", () -> engine.restoreFromOrig()); });
+        btn(c, "앱 백업에서 복원…", false, false, () -> { if (acked()) pickAppBackup(); });
+        btn(c, "파일 선택해 복원…", false, false, () -> { if (acked()) restoreFromFile(); });
+        return box;
+    }
+
+    private void showPage(int idx) {
+        cards.show(pageHolder, String.valueOf(idx));
+        for (int i = 0; i < tabs.size(); i++) {
+            boolean sel = i == idx;
+            tabs.get(i).setBackground(sel ? ACCENT : CARD);
+            tabs.get(i).setForeground(sel ? Color.WHITE : DIM);
+        }
+    }
+
+    // ---------------------------------------------------------------- 연결
+
+    private int port() {
+        try { return Integer.parseInt(port.getText().trim()); } catch (Exception e) { return 22; }
+    }
+
+    private void connect(boolean forceScan) {
+        if (!acked()) return;
+        savePrefs();
+        final String h = host.getText().trim();
+        final int pt = port();
+        final String u = user.getText().trim();
+        final String pw = new String(pass.getPassword());
+        final String ex = extra.getText();
+        if (u.isEmpty()) { toast("계정을 넣어 주세요."); return; }
+        runJob("연결", () -> {
+            engine.detach();
+            SwingUtilities.invokeLater(() -> setConnected(false));
+            List<String> mine = DesktopNet.localIPv4();
+            SwingUtilities.invokeLater(() -> netInfo.setText("PC 주소 " + mine));
+            com.jcraft.jsch.SocketFactory sf = DesktopNet.jsch(8000);
+            java.util.List<String> candidates = new java.util.ArrayList<>();
+            if (!h.isEmpty()) candidates.add(h);
+            if (forceScan || h.isEmpty()) {
+                List<String> pre = DesktopNet.prefixes(mine, ex);
+                step("HU 검색 중");
+                log("검색 대역: " + String.join("0/24, ", pre) + "0/24 · 포트 " + pt);
+                LinkedHashMap<String, DesktopNet.Host> found = DesktopNet.scan(pre, mine, pt, 400, (d, t) -> progress("HU 검색 중", d, t));
+                if (found.isEmpty()) log("SSH 응답 호스트를 찾지 못했습니다.");
+                else for (java.util.Map.Entry<String, DesktopNet.Host> e : found.entrySet())
+                    log("  " + e.getKey() + "  " + (e.getValue().banner.isEmpty() ? "(식별 없음)" : e.getValue().banner)
+                            + (e.getValue().bmwDiag ? " · 진단포트(차량)" : "")
+                            + (DesktopNet.looksLikeOtherDevice(e.getValue().banner) ? " · PC/NAS로 보임" : ""));
+                java.util.List<String> hosts = new java.util.ArrayList<>(found.keySet());
+                hosts.removeAll(candidates);
+                java.util.List<String> car = new java.util.ArrayList<>();
+                for (String x : hosts) if (found.get(x).bmwDiag && !DesktopNet.looksLikeOtherDevice(found.get(x).banner)) car.add(x);
+                hosts.removeAll(car); hosts.addAll(0, car);
+                candidates.addAll(hosts);
+            }
+            if (candidates.isEmpty()) throw new Engine.Abort("SSH 응답 호스트를 찾지 못했습니다. 케이블/네트워크·SSH 개방 상태를 확인해 주세요.");
+            boolean sawSsh = false;
+            for (String cand : candidates) {
+                step("SSH 연결 중 · " + cand);
+                HuShell s;
+                try { s = HuShell.connect(cand, pt, u, pw, keys.load(), sf, 15000); }
+                catch (Exception e) { log(cand + " — 로그인 실패: " + e.getMessage()); sawSsh = true; continue; }
+                sawSsh = true;
+                if (s.exists(Patch.LIVE)) {
+                    log(cand + " — Connectivity 확인. 이 노드로 연결합니다.");
+                    engine.attach(s);
+                    final String fc = cand;
+                    SwingUtilities.invokeLater(() -> { setConnected(true); host.setText(fc); savePrefs(); showPage(1); });
+                    log("연결 완료 — '진단'을 누르세요.");
+                    return;
+                }
+                log(cand + " — Connectivity 없음(omap 노드 아님).");
+                s.close();
+            }
+            throw new Engine.Abort(sawSsh ? "SSH 노드는 찾았지만 Connectivity 노드를 찾지 못했습니다. 계정·비밀번호를 확인해 주세요."
+                    : "SSH 접속 실패. 로그를 확인해 주세요.");
+        });
+    }
+
+    private void setConnected(boolean c) {
+        status.setText(c ? "연결됨" : "연결 안 됨");
+        status.setBackground(c ? OKC : BADC);
+    }
+
+    // ---------------------------------------------------------------- ECU 재부팅
+
+    private void ecuReset(int sub, String title) {
+        if (!acked()) return;
+        if (!confirm(title + " — 진단 명령(ECU 리셋)으로 재시작합니다.\n주차·시동 ON, 다른 진단툴 미연결 상태에서 진행하세요. 계속할까요?")) return;
+        runJob("ECU 리셋", () -> {
+            String ip = host.getText().trim();
+            if (ip.isEmpty()) throw new Engine.Abort("헤드유닛 IP가 비어 있습니다. 먼저 연결해 주세요.");
+            step("ECU 리셋 전송 · " + ip + ":" + DiagReset.PORT);
+            DiagReset.Verdict v;
+            try { v = DesktopNet.ecuReset(ip, sub, 6000); log(String.format("UDS ECUReset 11 %02X → ECU 0x63 전송", sub)); }
+            catch (java.io.IOException e) { log("전송 후 연결이 끊겼습니다(" + e.getMessage() + "). 재시작 중일 수 있습니다."); v = DiagReset.Verdict.UNKNOWN; }
+            String msg;
+            switch (v) {
+                case POSITIVE: msg = "리셋 요청을 수락했습니다. 재시작될 때까지 기다리세요."; break;
+                case ACKED: msg = "요청이 전달됐습니다. 재시작 중일 수 있습니다."; break;
+                case NEGATIVE: msg = "헤드유닛이 리셋을 거부했습니다. 주차·시동 상태를 확인하고 다시 시도하거나 다른 버튼을 써 보세요."; break;
+                default: msg = "응답을 확인하지 못했습니다. 연결이 끊겼다면 재시작 중일 수 있습니다."; break;
+            }
+            log(msg);
+            SwingUtilities.invokeLater(() -> { setConnected(false); info("ECU 리셋", msg); });
+        });
+    }
+
+    // ---------------------------------------------------------------- 백업/복원/키
+
+    private void exportBackup() {
+        File f = engine.lastBackup();
+        if (f == null) { List<File> all = engine.listBackups(); if (!all.isEmpty()) f = all.get(all.size() - 1); }
+        if (f == null) { toast("앱 폴더에 백업이 없습니다. 먼저 진단을 실행해 주세요."); return; }
+        JFileChooser fc = new JFileChooser();
+        fc.setSelectedFile(new File(f.getName()));
+        if (fc.showSaveDialog(frame) != JFileChooser.APPROVE_OPTION) return;
+        final File src = f, dst = fc.getSelectedFile();
+        runJob("내보내기", () -> {
+            byte[] d = Engine.readFile(src);
+            try (java.io.OutputStream os = new java.io.FileOutputStream(dst)) { os.write(d); }
+            if (!Patch.sha256(Engine.readFile(dst)).equals(Patch.sha256(d))) throw new Engine.Abort("저장 파일이 원본과 다릅니다");
+            log("저장 완료(검증됨): " + dst.getAbsolutePath());
+        });
+    }
+
+    private void importKey() {
+        JFileChooser fc = new JFileChooser();
+        if (fc.showOpenDialog(frame) != JFileChooser.APPROVE_OPTION) return;
+        final File f = fc.getSelectedFile();
+        runJob("키 가져오기", () -> {
+            keys.importUser(Engine.readFile(f));
+            log("개인키를 가져왔습니다. 다음 연결부터 키 로그인을 먼저 시도합니다.");
+            SwingUtilities.invokeLater(this::updateKeyInfo);
+        });
+    }
+
+    private void restoreFromFile() {
+        JFileChooser fc = new JFileChooser();
+        if (fc.showOpenDialog(frame) != JFileChooser.APPROVE_OPTION) return;
+        final File f = fc.getSelectedFile();
+        runJob("파일로 복원", () -> engine.restoreFromBytes(Engine.readFile(f), f.getName()));
+    }
+
+    private void pickAppBackup() {
+        List<File> all = engine.listBackups();
+        if (all.isEmpty()) { toast("앱 폴더에 백업이 없습니다."); return; }
+        String[] names = new String[all.size()];
+        for (int i = 0; i < names.length; i++) names[i] = all.get(i).getName();
+        String sel = (String) JOptionPane.showInputDialog(frame, "복원할 백업 선택 (원본만 가능)", "앱 백업 복원",
+                JOptionPane.PLAIN_MESSAGE, null, names, names[0]);
+        if (sel == null) return;
+        File chosen = null; for (File x : all) if (x.getName().equals(sel)) chosen = x;
+        final File f = chosen;
+        runJob("복원", () -> engine.restoreFromBytes(Engine.readFile(f), f.getName()));
+    }
+
+    private void updateKeyInfo() {
+        int n = keys.load().size();
+        keyInfo.setText(n == 0 ? "등록된 키 없음 (비밀번호로만 로그인)" : "로그인에 쓸 키 " + n + "개" + (keys.hasUser() ? " (가져온 키 포함)" : " (앱 키)"));
+    }
+
+    // ---------------------------------------------------------------- 작업 실행 / Engine.Ui
+
+    private boolean acked() {
+        if (!ackRisk.isSelected() || !ackPark.isSelected()) { showPage(0); toast("'1 연결'의 시작 전 확인 항목을 체크해 주세요."); return false; }
+        return true;
+    }
+
+    interface Job { void run() throws Exception; }
+
+    private void runJob(String name, Job job) {
+        if (busy) { toast("다른 작업이 진행 중입니다."); return; }
+        busy = true;
+        SwingUtilities.invokeLater(() -> setActionsEnabled(false));
+        worker.execute(() -> {
+            String fail = null;
+            try { job.run(); }
+            catch (Engine.Abort e) { fail = e.getMessage(); }
+            catch (Throwable e) { fail = "오류: " + e.getClass().getSimpleName() + ": " + e.getMessage(); }
+            final String f = fail;
+            final boolean dc = !engine.connected();
+            SwingUtilities.invokeLater(() -> {
+                busy = false;
+                setActionsEnabled(true);
+                progLabel.setText(f == null ? name + " 완료" : name + " 중단");
+                if (dc) setConnected(false);
+                if (f != null) { log("중단됨: " + f); error(name + " 중단", f); }
+            });
+        });
+    }
+
+    private void setActionsEnabled(boolean e) { for (JButton b : actions) b.setEnabled(e); }
+
+    @Override public void log(String line) {
+        SwingUtilities.invokeLater(() -> {
+            logArea.append(ts.format(new Date()) + "  " + line + "\n");
+            logArea.setCaretPosition(logArea.getDocument().getLength());
+        });
+    }
+
+    @Override public void step(String title) {
+        log("▶ " + title);
+        SwingUtilities.invokeLater(() -> { progLabel.setText(title); progBar.setIndeterminate(true); });
+    }
+
+    private long lastProg;
+    @Override public void progress(String label, long done, long total) {
+        long now = System.currentTimeMillis();
+        if (now - lastProg < 150 && done < total) return;
+        lastProg = now;
+        SwingUtilities.invokeLater(() -> {
+            progBar.setIndeterminate(false);
+            progBar.setValue(total > 0 ? (int) (done * 1000 / total) : 0);
+            progLabel.setText(total > 1000 ? String.format(Locale.KOREA, "%s %,d / %,d", label, done, total) : label);
+        });
+    }
+
+    @Override public boolean confirm(String message) {
+        final boolean[] r = {false};
+        final CountDownLatch latch = new CountDownLatch(1);
+        SwingUtilities.invokeLater(() -> {
+            r[0] = JOptionPane.showConfirmDialog(frame, message, "주의", JOptionPane.YES_NO_OPTION) == JOptionPane.YES_OPTION;
+            latch.countDown();
+        });
+        try { latch.await(); } catch (InterruptedException e) { return false; }
+        return r[0];
+    }
+
+    private void toast(String s) { progLabel.setText(s); }
+    private void info(String t, String m) { JOptionPane.showMessageDialog(frame, m, t, JOptionPane.INFORMATION_MESSAGE); }
+    private void error(String t, String m) { JOptionPane.showMessageDialog(frame, m, t, JOptionPane.WARNING_MESSAGE); }
+
+    // ---------------------------------------------------------------- 설정 저장
+
+    private void loadPrefs() {
+        host.setText(prefs.get("ip", ""));
+        port.setText(String.valueOf(prefs.getInt("port", 22)));
+        user.setText(prefs.get("user", "root"));
+        pass.setText(prefs.get("pw", DEFAULT_HU_PW));
+        extra.setText(prefs.get("extra", ""));
+        usbBackup.setSelected(prefs.getBoolean("usb", false));
+    }
+
+    private void savePrefs() {
+        prefs.put("ip", host.getText().trim());
+        prefs.putInt("port", port());
+        prefs.put("user", user.getText().trim());
+        prefs.put("pw", new String(pass.getPassword()));
+        prefs.put("extra", extra.getText());
+        prefs.putBoolean("usb", usbBackup != null && usbBackup.isSelected());
+    }
+}

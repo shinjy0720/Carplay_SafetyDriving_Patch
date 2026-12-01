@@ -1,0 +1,86 @@
+name: Build Windows EXE
+
+on:
+  push:
+    branches: [main, master]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'   # jpackage 포함
+
+      - name: Download JSch
+        shell: bash
+        run: |
+          mkdir -p build/libs
+          curl -L --fail -o build/libs/jsch-0.2.16.jar \
+            https://repo1.maven.org/maven2/com/github/mwiede/jsch/0.2.16/jsch-0.2.16.jar
+
+      - name: Compile
+        shell: bash
+        run: |
+          mkdir -p build/classes build/input
+          javac --release 17 -encoding UTF-8 -cp build/libs/jsch-0.2.16.jar -d build/classes \
+            app/src/main/java/com/evo6/carplayvoice/core/Patch.java \
+            app/src/main/java/com/evo6/carplayvoice/core/HuShell.java \
+            app/src/main/java/com/evo6/carplayvoice/core/Engine.java \
+            app/src/main/java/com/evo6/carplayvoice/core/DiagReset.java \
+            app/src/main/java/com/evo6/carplayvoice/SshKeys.java \
+            desktop/src/main/java/com/evo6/carplayvoice/desktop/DesktopNet.java \
+            desktop/src/main/java/com/evo6/carplayvoice/desktop/DesktopMain.java
+
+      - name: Package jars
+        shell: bash
+        run: |
+          jar --create --file build/input/app.jar \
+            --main-class com.evo6.carplayvoice.desktop.DesktopMain \
+            -C build/classes .
+          cp build/libs/jsch-0.2.16.jar build/input/
+
+      - name: jpackage (app-image, no installer -> WiX 불필요)
+        shell: bash
+        run: |
+          APPVER="1.0.$GITHUB_RUN_NUMBER"
+          jpackage --type app-image \
+            --name "MINI-CarPlay-SafeDrive-Patch" \
+            --app-version "$APPVER" \
+            --vendor "I Love Mini - Musthav" \
+            --input build/input \
+            --main-jar app.jar \
+            --main-class com.evo6.carplayvoice.desktop.DesktopMain \
+            --java-options "-Dfile.encoding=UTF-8" \
+            --dest build/out
+
+      - name: Zip
+        shell: bash
+        run: |
+          cd build/out
+          7z a -r "../../MINI-CarPlay-SafeDrive-Patch-win64-v1.0.${GITHUB_RUN_NUMBER}.zip" "MINI-CarPlay-SafeDrive-Patch"
+          cd ../..
+          sha256sum MINI-CarPlay-SafeDrive-Patch-win64-*.zip | tee SHA256SUMS-win.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MINI-CarPlay-SafeDrive-Patch-windows
+          path: |
+            MINI-CarPlay-SafeDrive-Patch-win64-*.zip
+            SHA256SUMS-win.txt
+
+      - name: Publish release (tag v*)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            MINI-CarPlay-SafeDrive-Patch-win64-*.zip
+            SHA256SUMS-win.txt

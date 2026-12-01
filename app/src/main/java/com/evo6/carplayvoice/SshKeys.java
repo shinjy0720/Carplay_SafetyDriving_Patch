@@ -17,10 +17,10 @@ import java.util.List;
  * - 가져온 키: 사용자가 가진 개인키 파일(암호 없는 OpenSSH/PEM 형식).
  * 둘 다 앱 내부 저장소에만 있고 밖으로 나가지 않는다.
  */
-final class SshKeys {
+public final class SshKeys {
     private final File dir, appPrv, appPub, userPrv;
 
-    SshKeys(File dir) {
+    public SshKeys(File dir) {
         this.dir = dir;
         //noinspection ResultOfMethodCallIgnored
         dir.mkdirs();
@@ -29,7 +29,7 @@ final class SshKeys {
         userPrv = new File(dir, "user_key");
     }
 
-    synchronized String appPublicKey() throws Exception {
+    public synchronized String appPublicKey() throws Exception {
         if (!appPrv.exists() || !appPub.exists()) {
             KeyPair kp = KeyPair.genKeyPair(new JSch(), KeyPair.RSA, 3072);
             try (OutputStream os = new FileOutputStream(appPrv)) { kp.writePrivateKey(os); }
@@ -39,7 +39,7 @@ final class SshKeys {
         return new String(Engine.readFile(appPub), StandardCharsets.US_ASCII).trim();
     }
 
-    synchronized void importUser(byte[] data) throws Exception {
+    public synchronized void importUser(byte[] data) throws Exception {
         KeyPair kp;
         try {
             kp = KeyPair.load(new JSch(), data, null);
@@ -52,15 +52,15 @@ final class SshKeys {
         try (OutputStream os = new FileOutputStream(userPrv)) { os.write(data); }
     }
 
-    synchronized boolean hasUser() { return userPrv.exists(); }
+    public synchronized boolean hasUser() { return userPrv.exists(); }
 
-    synchronized void deleteUser() {
+    public synchronized void deleteUser() {
         //noinspection ResultOfMethodCallIgnored
         userPrv.delete();
     }
 
     /** 접속에 쓸 개인키들: 가져온 키 → 앱 키 순서. */
-    synchronized List<byte[]> load() {
+    public synchronized List<byte[]> load() {
         List<byte[]> r = new ArrayList<>();
         for (File f : new File[]{userPrv, appPrv}) {
             try { if (f.exists()) r.add(Engine.readFile(f)); } catch (Exception ignored) {}
