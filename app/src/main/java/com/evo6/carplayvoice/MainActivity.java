@@ -35,6 +35,7 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import com.evo6.carplayvoice.core.DiagReset;
 import com.evo6.carplayvoice.core.Engine;
 import com.evo6.carplayvoice.core.HuShell;
 import com.evo6.carplayvoice.core.Patch;
@@ -358,6 +359,9 @@ public class MainActivity extends Activity implements Engine.Ui {
                 main.post(() -> setConnected(false));
             }));
         });
+        action(p, "강제 재부팅 (ECU 리셋 · 버튼 재시작 불가 차량용)", v -> sendEcuReset());
+        text(p, "볼륨 버튼 재시작이 안 되는 차량(MINI 등)용입니다. 진단 채널(6801)로 재시작 명령(UDS ECU 리셋)을 한 번 보냅니다. "
+                + "유선 ENET 또는 6801을 전달하는 Wi-Fi 어댑터가 연결돼 있어야 하고, 반드시 주차·시동 ON 상태에서만 쓰세요. 실차 검증 전 기능이라 처음엔 주의해서 쓰세요.", 13, false);
         text(p, "재부팅 후 목적지 없이 CarPlay 내비를 띄우고 안내음이 나는지 들어 보세요. 음악·전화·순정 내비도 함께 확인해 주세요. "
                 + "로그는 빨리 밀리므로 안내음이 나온 직후 10초 안에 아래 버튼을 누르세요. sourceID=23 → sinkID=4 연결이 보이면 정상입니다.", 14, false);
         action(p, "안내음 로그 보기", v -> run("로그 확인", () -> {
@@ -366,6 +370,59 @@ public class MainActivity extends Activity implements Engine.Ui {
         }));
         text(p, "펌웨어 업데이트나 코딩으로 Connectivity가 교체되면 패치는 사라집니다.", 13, false);
         return p;
+    }
+
+    /** 진단 채널(HSFZ 6801)로 UDS ECU 리셋을 보내 헤드유닛을 재시작한다. */
+    private void sendEcuReset() {
+        if (!acked()) return;
+        confirmThen("헤드유닛을 진단 명령(ECU 리셋)으로 재시작합니다.\n\n"
+                + "· 반드시 주차 상태 · 시동(ACC) ON\n"
+                + "· 다른 진단/코딩 도구를 연결하지 마세요\n"
+                + "· 화면·내비·오디오·블루투스가 잠깐 끊깁니다\n"
+                + "· 요청은 한 번만 보내고 자동 재시도하지 않습니다\n\n진행할까요?",
+            () -> run("ECU 리셋", () -> {
+                String ip = host.getText().toString().trim();
+                if (ip.isEmpty()) throw new Engine.Abort("헤드유닛 IP가 비어 있습니다. 먼저 '1 연결'에서 연결해 주세요.");
+                Network n = NetTools.find(this, mode());
+                step("ECU 리셋 전송 · " + ip + ":" + DiagReset.PORT);
+                byte[] resp;
+                try (java.net.Socket s = NetTools.open(n, ip, DiagReset.PORT, 6000)) {
+                    s.setSoTimeout(6000);
+                    s.getOutputStream().write(DiagReset.ecuResetFrame());
+                    s.getOutputStream().flush();
+                    log("UDS ECUReset 11 01 → ECU 0x63 전송");
+                    java.io.ByteArrayOutputStream b = new java.io.ByteArrayOutputStream();
+                    byte[] buf = new byte[256];
+                    long t0 = System.currentTimeMillis();
+                    while (System.currentTimeMillis() - t0 < 4000) {
+                        int r;
+                        try { r = s.getInputStream().read(buf); }
+                        catch (java.net.SocketTimeoutException e) { break; }
+                        if (r < 0) break;
+                        b.write(buf, 0, r);
+                        if (b.size() >= 6 && DiagReset.interpret(b.toByteArray()) != DiagReset.Verdict.UNKNOWN) break;
+                    }
+                    resp = b.toByteArray();
+                } catch (java.net.ConnectException e) {
+                    throw new Engine.Abort("진단 포트(6801)에 연결할 수 없습니다. 유선 ENET 또는 6801을 전달하는 Wi-Fi 어댑터가 연결돼 있어야 합니다.");
+                } catch (java.io.IOException e) {
+                    log("전송 후 연결이 끊겼습니다(" + e.getMessage() + "). 헤드유닛이 재시작 중일 수 있습니다.");
+                    resp = new byte[0];
+                }
+                DiagReset.Verdict v = DiagReset.interpret(resp);
+                final String msg;
+                switch (v) {
+                    case POSITIVE: msg = "헤드유닛이 리셋 요청을 수락했습니다. 재시작될 때까지 기다리세요."; break;
+                    case ACKED: msg = "요청이 전달됐습니다. 헤드유닛이 재시작 중일 수 있습니다."; break;
+                    case NEGATIVE: msg = "헤드유닛이 리셋을 거부했습니다. 주차·시동 상태를 확인하고 다른 진단툴 연결을 끊은 뒤 다시 시도해 주세요."; break;
+                    default: msg = "응답을 확인하지 못했습니다. 연결이 끊겼다면 재시작 중일 수 있으니 화면을 확인하세요. 자동 재시도는 하지 않습니다."; break;
+                }
+                log(msg);
+                main.post(() -> {
+                    setConnected(false);
+                    new AlertDialog.Builder(this).setTitle("ECU 리셋").setMessage(msg).setPositiveButton("확인", null).show();
+                });
+            }));
     }
 
     private View pageRestore() {
