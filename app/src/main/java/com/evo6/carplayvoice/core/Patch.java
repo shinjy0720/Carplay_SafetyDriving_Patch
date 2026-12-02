@@ -114,7 +114,8 @@ public final class Patch {
                               + "\"이(가) 한 곳에서만 발견되었지만 검증되지 않은 조합입니다.");
                     break;
                 case PATCHED:
-                    b.append(String.format("이미 패치된 상태 (nop 00 00 a0 e1) · 위치 0x%X", beqOffset()));
+                    b.append(String.format("이미 패치된 차량입니다. (nop 00 00 a0 e1 · 위치 0x%X)\n", beqOffset()));
+                    b.append("추가 패치는 필요 없습니다. 안내음이 안 나오면 재부팅만 해 주세요.");
                     break;
                 case AMBIGUOUS:
                     b.append(String.format("패치 지점이 %d곳(원본 %d · 패치 %d)에서 발견되어 하나로 정할 수 없습니다. 지원하지 않습니다.",
