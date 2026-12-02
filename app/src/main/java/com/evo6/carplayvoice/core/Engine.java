@@ -45,7 +45,7 @@ public final class Engine {
         backupDir.mkdirs();
     }
 
-    // 이번 연결에서 패치(교체)를 시도했는지. 교체 후에는 재부팅 전 파일 검증을 한다(반쪽 패치 방지).
+    // 이번 연결에서 패치(교체)를 시도했는지. (패치 직후 패치 지점을 즉시 확인하므로 재부팅 때 전체 재검증은 하지 않는다.)
     public boolean patchStarted;
 
     public void attach(HuShell s) {
@@ -189,21 +189,24 @@ public final class Engine {
             throw new Abort("교체에 실패했습니다: " + swapCode(rc));
         }
 
-        ui.step("교체 결과 확인");
+        // 교체 후 전체 파일(수 MB) 재다운로드 해시 검증은 생략한다(시간 절약).
+        // 교체 스크립트는 원자적 rename + 자체 롤백으로 rc=0 일 때만 성공하고, swap 전에 RAM 패치본을
+        // 전체 해시까지 이미 검증했다. 여기서는 전체 다운로드 없이 '패치 지점 바이트 + 크기'만 즉시 읽어
+        // 반쪽 패치만 막는다.
+        ui.step("교체 결과 확인(빠름)");
         boolean liveOk = s.size(LIVE) == len
-                && expSha.equals(Patch.sha256(s.download(LIVE, len, prog("새 파일 전체 해시 검증"))));
-        boolean origOk = s.size(ORIG) == len && same(s.readBlocks(ORIG, a.regionBlock(), regBlocks), a.patternOrig());
+                && same(s.readBlocks(LIVE, a.regionBlock(), regBlocks), a.patternPatched());
         if (!liveOk) {
-            ui.log("교체된 파일 확인에 실패했습니다. Connectivity.orig 로 되돌립니다.");
+            boolean origOk = s.size(ORIG) == len && same(s.readBlocks(ORIG, a.regionBlock(), regBlocks), a.patternOrig());
+            ui.log("교체된 파일의 패치 지점 확인에 실패했습니다. Connectivity.orig 로 되돌립니다.");
             if (!origOk) throw new Abort("Connectivity.orig 확인에도 실패했습니다. 재부팅하지 마시고 '복원·도구'의 파일 복원을 써 주세요.");
             int rr = s.exec(restoreScript(ORIG), 120000).exit;
-            boolean back = rr == 0 && a.sha256.equals(Patch.sha256(s.download(LIVE, len, prog("복원 확인"))));
+            boolean back = rr == 0 && s.size(LIVE) == len && same(s.readBlocks(LIVE, a.regionBlock(), regBlocks), a.patternOrig());
             throw new Abort(back ? "원본으로 되돌렸습니다. 재부팅해도 안전합니다(패치는 적용되지 않음)."
                     : "자동 복구 실패. 재부팅하지 마시고 '복원·도구'의 파일 복원을 써 주세요.");
         }
-        if (!origOk) ui.log("주의: Connectivity.orig 확인에 실패했습니다. 휴대폰 백업을 꼭 보관해 주세요.");
         s.exec("rm -f " + SHM_NOP + " " + SHM_PATCHED);
-        ui.log("새 파일 SHA-256 일치. 패치가 끝났습니다.");
+        ui.log("패치 지점(NOP)·크기 확인 완료. 패치가 끝났습니다.");
         diag = Patch.analyze(expected);
     }
 

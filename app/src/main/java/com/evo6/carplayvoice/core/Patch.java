@@ -45,10 +45,14 @@ public final class Patch {
         public final int beqIndex;    // 구간 내 beq 위치
         public final String verifiedSha;    // 이 서명으로 확인된 원본 파일의 SHA-256(없으면 null)
         public final int verifiedBeqOffset; // 그 파일에서의 beq 파일 오프셋
+        public final String verifiedPatchedSha; // 그 원본을 패치한 파일의 SHA-256(없으면 null)
         Signature(String name, String origHex, int beqIndex) {
-            this(name, origHex, beqIndex, null, -1);
+            this(name, origHex, beqIndex, null, -1, null);
         }
         Signature(String name, String origHex, int beqIndex, String verifiedSha, int verifiedBeqOffset) {
+            this(name, origHex, beqIndex, verifiedSha, verifiedBeqOffset, null);
+        }
+        Signature(String name, String origHex, int beqIndex, String verifiedSha, int verifiedBeqOffset, String verifiedPatchedSha) {
             this.name = name;
             this.orig = hex(origHex);
             this.beqIndex = beqIndex;
@@ -56,6 +60,7 @@ public final class Patch {
             System.arraycopy(NOP, 0, this.patched, beqIndex, 4);
             this.verifiedSha = verifiedSha;
             this.verifiedBeqOffset = verifiedBeqOffset;
+            this.verifiedPatchedSha = verifiedPatchedSha;
         }
     }
 
@@ -64,7 +69,13 @@ public final class Patch {
         new Signature("EVO ID6 (F33 LCI 계열)", "2c3093e5 33ff2fe1 000050e3 1900000a 243094e5", 12),
         // 7,520,740바이트 빌드: 거의 같은 코드가 2곳이라(한 곳은 자연 NOP) 24바이트로 늘려 진짜 지점만 집는다.
         new Signature("EVO ID6 (7,520,740바이트 계열)", "243093e5 33ff2fe1 000050e3 1900000a 243094e5 0310a0e3", 12,
-                "f2c8259354f6de990e818a2601088bda46a8d83f4adaea037b4ac685b509de3d", 0x5044c8),
+                "f2c8259354f6de990e818a2601088bda46a8d83f4adaea037b4ac685b509de3d", 0x5044c8,
+                "f28f806f9bc7ae42d35cc9948c6ed420d2f845d33103827e88ca53b2f4e1f836"),
+        // 7,529,836바이트 빌드: 같은 beq 바이트가 3곳이나, ldr r3…/ldr r3…(3093e5…3094e5) 구조가 맞는 진짜 지점은
+        // 0x1C7E84 한 곳뿐. 24바이트(뒤 0500a0e1 포함)로 유일하게 집는다.
+        new Signature("EVO ID6 (7,529,836바이트 계열)", "583093e5 33ff2fe1 000050e3 1900000a 243094e5 0500a0e1", 12,
+                "28d532c156cbf8349f5f7fab33433ffb8611a1f43fcaffbc0058150757611316", 0x1C7E8C,
+                "8bccea0fd7047727a4ec4db7c5362f36708194037ae2ad0601a468af66abaeef"),
     };
 
     /** 하위호환: 기본 서명의 20바이트 패턴. */
@@ -124,9 +135,18 @@ public final class Patch {
         a.size = f.length;
         a.sha256 = sha256(f);
         if (!isArmElf32(f)) { a.state = State.NOT_ELF; return a; }
+        // 파일 SHA-256이 검증된 서명(원본 또는 패치본)과 같으면 그 서명만 쓴다. 다른(일반) 서명이
+        // 이 펌웨어에서 우연히 orig/patched로 일치해(예: 자연 NOP) AMBIGUOUS가 되는 것을 막는다.
+        Signature[] pool = SIGNATURES;
+        for (Signature s : SIGNATURES) {
+            if ((s.verifiedSha != null && s.verifiedSha.equals(a.sha256))
+                    || (s.verifiedPatchedSha != null && s.verifiedPatchedSha.equals(a.sha256))) {
+                pool = new Signature[]{s}; break;
+            }
+        }
         Signature origSig = null, patchedSig = null;
         int origOff = -1, patchedOff = -1, origCount = 0, patchedCount = 0;
-        for (Signature s : SIGNATURES) {
+        for (Signature s : pool) {
             for (int off : findAll(f, s.orig)) { origCount++; origSig = s; origOff = off; }
             for (int off : findAll(f, s.patched)) { patchedCount++; patchedSig = s; patchedOff = off; }
         }

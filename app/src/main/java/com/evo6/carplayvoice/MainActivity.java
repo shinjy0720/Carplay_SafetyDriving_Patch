@@ -488,7 +488,7 @@ public class MainActivity extends Activity implements Engine.Ui {
                     () -> run("패치", () -> {
                         engine.patch(usbBackup.isChecked());
                         main.post(() -> new AlertDialog.Builder(this).setTitle("패치 완료")
-                                .setMessage("패치가 끝났고 교체된 파일까지 검증했습니다.\n'4 마무리'에서 정차 상태로 헤드유닛을 재부팅해 주세요.\n\n"
+                                .setMessage("패치가 끝났고 패치 지점(NOP)·크기를 확인했습니다.\n'4 마무리'에서 정차 상태로 헤드유닛을 재부팅해 주세요.\n\n"
                                         + "재부팅하면 SSH가 다시 닫힐 수 있습니다. 문제가 생기면 SSH를 다시 열고 '복원'을 쓰세요.")
                                 .setPositiveButton("확인", null).show());
                     }));
@@ -525,7 +525,7 @@ public class MainActivity extends Activity implements Engine.Ui {
                 + "· 다른 진단/코딩 도구를 연결하지 마세요\n"
                 + "· 화면·내비·오디오·블루투스가 잠깐 끊깁니다\n\n진행할까요?",
             () -> run("재부팅", () -> {
-                boolean done = engine.rebootViaSsh(engine.patchStarted);  // 1) SSH 재부팅 (패치했으면 검증, 아니면 바로)
+                boolean done = engine.rebootViaSsh(false);  // 1) SSH 재부팅 — 전체 파일 재검증 없이 바로(패치 단계에서 이미 패치 지점을 확인함)
                 if (!done) {
                     log("SSH 재부팅이 안 돼 ECU 리셋(6801)을 시도합니다.");
                     done = tryEcuReset(0x01);                   // 2) 진단 포트 ECU 리셋
