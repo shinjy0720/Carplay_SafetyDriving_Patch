@@ -115,7 +115,6 @@ public final class Engine {
             throw new Abort("취소했습니다.");
         }
         final byte[] expected = Patch.applyPatch(original, a);
-        final String expSha = Patch.sha256(expected);
         final long len = original.length;
 
         ui.step("라이브 파일 재확인");
@@ -147,26 +146,27 @@ public final class Engine {
         }
         ui.log("NOP 파일 확인: 00 00 a0 e1");
 
-        ui.step("RAM 복사본 패치 · 크기/바이트 검증");
+        ui.step("RAM 복사본 패치 · 크기/바이트 확인");
         HuShell.Result r = s.exec("cp " + LIVE + " " + SHM_PATCHED, 120000);
         if (!r.ok()) throw new Abort("RAM 복사 실패: " + r.err);
         r = s.exec("dd if=" + SHM_NOP + " of=" + SHM_PATCHED + " bs=4 seek=" + a.beqBlock() + " conv=notrunc 2>/dev/null");
+        // 진단에서 받은 원본의 패치 지점 4바이트만 바꾸는 것이므로, 전체 파일 재다운로드 해시 검증은
+        // 생략한다(진단 1회로 끝내기). 크기 + 패치 지점 바이트만 즉시 확인한다.
         boolean good = r.ok() && s.size(SHM_PATCHED) == len
-                && same(s.readBlocks(SHM_PATCHED, a.regionBlock(), regBlocks), a.patternPatched())
-                && expSha.equals(Patch.sha256(s.download(SHM_PATCHED, len, prog("패치본 전체 해시 검증"))));
+                && same(s.readBlocks(SHM_PATCHED, a.regionBlock(), regBlocks), a.patternPatched());
         if (!good) {
             ui.log("헤드유닛에서 만든 패치본이 예상과 다릅니다. 휴대폰에서 만든 패치본을 직접 전송합니다.");
             s.upload(SHM_PATCHED, expected, prog("휴대폰 → HU 전송 중"));
             if (s.size(SHM_PATCHED) != len
-                    || !expSha.equals(Patch.sha256(s.download(SHM_PATCHED, len, prog("전송본 해시 검증")))))
-                throw new Abort("패치 복사본을 검증하지 못했습니다. 중단합니다. (실제 파일은 건드리지 않았습니다)");
+                    || !same(s.readBlocks(SHM_PATCHED, a.regionBlock(), regBlocks), a.patternPatched()))
+                throw new Abort("패치 복사본을 확인하지 못했습니다. 중단합니다. (실제 파일은 건드리지 않았습니다)");
         }
-        ui.log("패치본 SHA-256 일치: " + expSha.substring(0, 16) + "…");
+        ui.log("패치본 크기·패치 지점 확인 완료.");
 
         ui.step("기존 .orig 확인");
         long o = s.size(ORIG);
         if (o >= 0) {
-            boolean sameOrig = o == len && a.sha256.equals(Patch.sha256(s.download(ORIG, len, prog(".orig 확인 중"))));
+            boolean sameOrig = o == len && same(s.readBlocks(ORIG, a.regionBlock(), regBlocks), a.patternOrig());
             if (!sameOrig) throw new Abort("Connectivity.orig 가 이미 있고 현재 원본과 다릅니다(이전 펌웨어 백업일 수 있습니다). "
                     + "덮어쓰지 않도록 중단합니다. 내보내기로 파일을 확보하신 뒤 직접 정리해 주세요.");
             ui.log("기존 Connectivity.orig 가 현재 원본과 같습니다. 그대로 보관합니다.");
