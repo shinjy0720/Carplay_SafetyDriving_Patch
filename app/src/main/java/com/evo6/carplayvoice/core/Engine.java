@@ -109,9 +109,10 @@ public final class Engine {
         if (diag == null || original == null || diag.state != State.ORIGINAL)
             throw new Abort("먼저 진단을 실행해 원본 상태를 확인해 주세요.");
         final Analysis a = diag;
-        if (!a.knownOriginal && !ui.confirm("원문에서 검증된 파일과 SHA-256이 다릅니다.\n"
-                + String.format("패턴은 0x%X 한 곳에서만 발견되었지만, 이 펌웨어 조합은 아무도 검증하지 않았습니다.\n\n", a.beqOffset())
-                + "부팅 불가 위험을 감수하고 계속할까요?")) {
+        if (!a.knownOriginal && !ui.confirm("검증된 원본과 SHA-256은 다르지만, 같은 크기 계열의 서명(\""
+                + (a.sig != null ? a.sig.name : "?") + "\")이\n"
+                + String.format("패치 지점 0x%X 한 곳에서만 정확히 일치합니다. 다만 이 빌드 자체는 아직 실차 검증 전입니다.\n\n", a.beqOffset())
+                + "원본은 백업(.orig·USB)으로 되돌릴 수 있습니다. 계속할까요?")) {
             throw new Abort("취소했습니다.");
         }
         final byte[] expected = Patch.applyPatch(original, a);

@@ -46,13 +46,17 @@ public final class Patch {
         public final String verifiedSha;    // 이 서명으로 확인된 원본 파일의 SHA-256(없으면 null)
         public final int verifiedBeqOffset; // 그 파일에서의 beq 파일 오프셋
         public final String verifiedPatchedSha; // 그 원본을 패치한 파일의 SHA-256(없으면 null)
+        public final long expectedSize;     // 이 서명이 적용되는 펌웨어 크기(0 = 지정 안 함)
         Signature(String name, String origHex, int beqIndex) {
-            this(name, origHex, beqIndex, null, -1, null);
+            this(name, origHex, beqIndex, null, -1, null, 0);
         }
         Signature(String name, String origHex, int beqIndex, String verifiedSha, int verifiedBeqOffset) {
-            this(name, origHex, beqIndex, verifiedSha, verifiedBeqOffset, null);
+            this(name, origHex, beqIndex, verifiedSha, verifiedBeqOffset, null, 0);
         }
         Signature(String name, String origHex, int beqIndex, String verifiedSha, int verifiedBeqOffset, String verifiedPatchedSha) {
+            this(name, origHex, beqIndex, verifiedSha, verifiedBeqOffset, verifiedPatchedSha, 0);
+        }
+        Signature(String name, String origHex, int beqIndex, String verifiedSha, int verifiedBeqOffset, String verifiedPatchedSha, long expectedSize) {
             this.name = name;
             this.orig = hex(origHex);
             this.beqIndex = beqIndex;
@@ -61,21 +65,24 @@ public final class Patch {
             this.verifiedSha = verifiedSha;
             this.verifiedBeqOffset = verifiedBeqOffset;
             this.verifiedPatchedSha = verifiedPatchedSha;
+            this.expectedSize = expectedSize;
         }
     }
 
     /** 알려진 서명 목록. 다른 펌웨어의 패턴을 확인하면 여기에 한 줄씩 추가만 하면 된다. */
     public static final Signature[] SIGNATURES = {
-        new Signature("EVO ID6 (F33 LCI 계열)", "2c3093e5 33ff2fe1 000050e3 1900000a 243094e5", 12),
+        new Signature("EVO ID6 (F33 LCI 계열)", "2c3093e5 33ff2fe1 000050e3 1900000a 243094e5", 12,
+                null, -1, null, 7529956L),
         // 7,520,740바이트 빌드: 거의 같은 코드가 2곳이라(한 곳은 자연 NOP) 24바이트로 늘려 진짜 지점만 집는다.
         new Signature("EVO ID6 (7,520,740바이트 계열)", "243093e5 33ff2fe1 000050e3 1900000a 243094e5 0310a0e3", 12,
                 "f2c8259354f6de990e818a2601088bda46a8d83f4adaea037b4ac685b509de3d", 0x5044c8,
-                "f28f806f9bc7ae42d35cc9948c6ed420d2f845d33103827e88ca53b2f4e1f836"),
+                "f28f806f9bc7ae42d35cc9948c6ed420d2f845d33103827e88ca53b2f4e1f836", 7520740L),
         // 7,529,836바이트 빌드: 같은 beq 바이트가 3곳이나, ldr r3…/ldr r3…(3093e5…3094e5) 구조가 맞는 진짜 지점은
-        // 0x1C7E84 한 곳뿐. 24바이트(뒤 0500a0e1 포함)로 유일하게 집는다.
+        // 0x1C7E84 한 곳뿐. 24바이트(뒤 0500a0e1 포함)로 유일하게 집는다. SHA가 달라도(같은 크기의 다른 빌드)
+        // 크기로 이 서명만 쓰이므로 F33 일반 서명(sig0)이 0x4FC440에서 끼어드는 충돌이 없다.
         new Signature("EVO ID6 (7,529,836바이트 계열)", "583093e5 33ff2fe1 000050e3 1900000a 243094e5 0500a0e1", 12,
                 "28d532c156cbf8349f5f7fab33433ffb8611a1f43fcaffbc0058150757611316", 0x1C7E8C,
-                "8bccea0fd7047727a4ec4db7c5362f36708194037ae2ad0601a468af66abaeef"),
+                "8bccea0fd7047727a4ec4db7c5362f36708194037ae2ad0601a468af66abaeef", 7529836L),
     };
 
     /** 하위호환: 기본 서명의 20바이트 패턴. */
@@ -139,11 +146,21 @@ public final class Patch {
         // 파일 SHA-256이 검증된 서명(원본 또는 패치본)과 같으면 그 서명만 쓴다. 다른(일반) 서명이
         // 이 펌웨어에서 우연히 orig/patched로 일치해(예: 자연 NOP) AMBIGUOUS가 되는 것을 막는다.
         Signature[] pool = SIGNATURES;
+        Signature verified = null;
         for (Signature s : SIGNATURES) {
             if ((s.verifiedSha != null && s.verifiedSha.equals(a.sha256))
                     || (s.verifiedPatchedSha != null && s.verifiedPatchedSha.equals(a.sha256))) {
-                pool = new Signature[]{s}; break;
+                verified = s; break;
             }
+        }
+        if (verified != null) {
+            pool = new Signature[]{verified};
+        } else {
+            // SHA가 안 맞으면(같은 계열의 다른 빌드 등) 파일 크기로 서명을 좁힌다. 크기가 일치하는 서명이
+            // 있으면 그 서명들만 검사해, 다른 크기용 일반 서명이 우연히 끼어들어 AMBIGUOUS가 되는 것을 막는다.
+            List<Signature> bySize = new ArrayList<>();
+            for (Signature s : SIGNATURES) if (s.expectedSize == a.size) bySize.add(s);
+            if (!bySize.isEmpty()) pool = bySize.toArray(new Signature[0]);
         }
         Signature origSig = null, patchedSig = null;
         int origOff = -1, patchedOff = -1, origCount = 0, patchedCount = 0;
