@@ -80,8 +80,11 @@ public final class Patch {
         // 7,529,836바이트 빌드: 패치 지점은 F33 과 같은 handleAltAudioUpdate 의 beq(0x4FC44C).
         // 같은 beq 바이트가 다른 함수(SSBC DSnk, 0x1C7E8C)에도 있어서, 뒤의 movw r2,#794(1a2300e3)까지 24바이트로 집는다.
         // (이전 판은 0x1C7E8C 를 집었는데, 그건 안내음 경로와 무관한 오디오 싱크 코드였다 → WRONG_PATCH 로 감지)
+        // 2026-12-05 원본(SHA e05c11b7…) 확인: 0x4FC3A8 의 함수가 trace "[CDipoConDipoConnectionMasterClient: %d] handleAltAudioUpdate:
+        // bDuckAudio …" 를 쓰는 handleAltAudioUpdate 이고, 0x4FC44C 의 beq 는 그 안의 두 번째 vtable 호출(+0x2C) 결과 검사 — 원문과 같은 지점.
         new Signature("EVO ID6 (7,529,836바이트 계열)", "2c3093e5 33ff2fe1 000050e3 1900000a 243094e5 1a2300e3", 12,
-                null, -1, null, 7529836L),
+                "e05c11b74064bd09b72b7992330e9512e0cc1a659357df3473b92dea73c8de0f", 0x4FC44C,
+                "28d532c156cbf8349f5f7fab33433ffb8611a1f43fcaffbc0058150757611316", 7529836L),
     };
 
     /** 이전 판이 잘못 패치한 지점(크기별). 이 패턴(NOP)이 있으면 원본 복원 후 다시 패치해야 한다. */
@@ -126,7 +129,8 @@ public final class Patch {
             switch (state) {
                 case ORIGINAL:
                     b.append(String.format("원본 상태 (beq 19 00 00 0a) · 위치 0x%X (블록 %d)\n", beqOffset(), beqBlock()));
-                    b.append(knownOriginal ? "원문에서 검증된 원본과 SHA-256이 같습니다. 패치 가능합니다."
+                    b.append(knownOriginal ? (KNOWN_SHA256.equals(sha256) ? "원문에서 검증된 원본과 SHA-256이 같습니다. 패치 가능합니다."
+                                    : "검증된 원본(" + (sig != null ? sig.name : "?") + ")과 SHA-256이 같습니다. 패치 가능합니다.")
                             : "원문과 SHA-256이 다른 펌웨어입니다. 서명 \"" + (sig != null ? sig.name : "?")
                               + "\"이(가) 한 곳에서만 발견되었지만 검증되지 않은 조합입니다.");
                     break;
