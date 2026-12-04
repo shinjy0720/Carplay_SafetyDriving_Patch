@@ -790,6 +790,10 @@ public class DesktopMain implements Engine.Ui {
     }
 
     @Override public boolean confirm(String message) {
+        // 버튼 클릭(화면 스레드)에서 부르면 바로 띄운다. invokeLater + 기다리기를 화면 스레드에서 하면 서로 기다려서
+        // 프로그램이 멈췄다(패치·재부팅 버튼의 첫 확인 창 — 2026-12-05 PC 프리징).
+        if (SwingUtilities.isEventDispatchThread())
+            return JOptionPane.showConfirmDialog(frame, message, "주의", JOptionPane.YES_NO_OPTION) == JOptionPane.YES_OPTION;
         final boolean[] r = {false};
         final CountDownLatch latch = new CountDownLatch(1);
         SwingUtilities.invokeLater(() -> {
