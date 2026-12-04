@@ -753,7 +753,11 @@ public class MainActivity extends Activity implements Engine.Ui {
         try { return Integer.parseInt(port.getText().toString().trim()); } catch (NumberFormatException e) { return 22; }
     }
 
+    private boolean wasConnected;  // 접속돼 있다가 끊기면 IP 칸을 비운다(다른 차량에 이전 IP 가 남지 않게)
+
     private void setConnected(boolean c) {
+        if (!c && wasConnected && host != null) host.setText("");
+        wasConnected = c;
         status.setText(c ? "연결됨" : "연결 안 됨");
         status.setTextColor(0xFFFFFFFF);
         status.setBackground(round(c ? OKC : BADC, 0, 10)); // 초록 / 빨강 바
@@ -1048,7 +1052,8 @@ public class MainActivity extends Activity implements Engine.Ui {
 
     private void loadPrefs() {
         modeGroup.check(1000 + prefs.getInt("mode", NetTools.MODE_WIFI));
-        host.setText(prefs.getString("host", ""));
+        host.setText("");   // IP 는 저장하지 않음: 앱을 열면 항상 빈칸(자동 탐색)
+        if (prefs.contains("host")) prefs.edit().remove("host").apply();   // 예전 버전이 저장한 IP 지우기
         port.setText(String.valueOf(prefs.getInt("port", 22)));
         user.setText(prefs.getString("user", "root"));
         pass.setText(prefs.getString("pass", DEFAULT_HU_PW));
@@ -1058,7 +1063,7 @@ public class MainActivity extends Activity implements Engine.Ui {
     }
 
     private void savePrefs() {
-        prefs.edit().putInt("mode", mode()).putString("host", host.getText().toString().trim())
+        prefs.edit().putInt("mode", mode()).remove("host")
                 .putInt("port", parsePort()).putString("user", user.getText().toString().trim())
                 .putString("pass", pass.getText().toString()).putString("extra", extra.getText().toString())
                 .putBoolean("usb", usbBackup.isChecked()).apply();

@@ -526,7 +526,11 @@ public class DesktopMain implements Engine.Ui {
         });
     }
 
+    private boolean wasConnected;  // 접속돼 있다가 끊기면 IP 칸을 비운다(다른 차량에 이전 IP 가 남지 않게)
+
     private void setConnected(boolean c) {
+        if (!c && wasConnected && host != null) host.setText("");
+        wasConnected = c;
         status.setText(c ? "연결됨" : "연결 안 됨");
         status.setBackground(c ? OKC : BADC);
     }
@@ -811,7 +815,8 @@ public class DesktopMain implements Engine.Ui {
     // ---------------------------------------------------------------- 설정 저장
 
     private void loadPrefs() {
-        host.setText(prefs.get("ip", ""));
+        host.setText("");   // IP 는 저장하지 않음: 프로그램을 열면 항상 빈칸(자동 탐색)
+        prefs.remove("ip");  // 예전 버전이 저장한 IP 지우기
         port.setText(String.valueOf(prefs.getInt("port", 22)));
         user.setText(prefs.get("user", "root"));
         pass.setText(prefs.get("pw", DEFAULT_HU_PW));
@@ -822,7 +827,7 @@ public class DesktopMain implements Engine.Ui {
     }
 
     private void savePrefs() {
-        prefs.put("ip", host.getText().trim());
+        prefs.remove("ip");
         prefs.putInt("port", port());
         prefs.put("user", user.getText().trim());
         prefs.put("pw", new String(pass.getPassword()));
