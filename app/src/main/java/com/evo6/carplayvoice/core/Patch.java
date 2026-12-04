@@ -77,19 +77,27 @@ public final class Patch {
         new Signature("EVO ID6 (7,520,740바이트 계열)", "243093e5 33ff2fe1 000050e3 1900000a 243094e5 0310a0e3", 12,
                 "f2c8259354f6de990e818a2601088bda46a8d83f4adaea037b4ac685b509de3d", 0x5044c8,
                 "f28f806f9bc7ae42d35cc9948c6ed420d2f845d33103827e88ca53b2f4e1f836", 7520740L),
-        // 7,529,836바이트 빌드: 같은 beq 바이트가 3곳이나, ldr r3…/ldr r3…(3093e5…3094e5) 구조가 맞는 진짜 지점은
-        // 0x1C7E84 한 곳뿐. 24바이트(뒤 0500a0e1 포함)로 유일하게 집는다. SHA가 달라도(같은 크기의 다른 빌드)
-        // 크기로 이 서명만 쓰이므로 F33 일반 서명(sig0)이 0x4FC440에서 끼어드는 충돌이 없다.
-        new Signature("EVO ID6 (7,529,836바이트 계열)", "583093e5 33ff2fe1 000050e3 1900000a 243094e5 0500a0e1", 12,
-                "28d532c156cbf8349f5f7fab33433ffb8611a1f43fcaffbc0058150757611316", 0x1C7E8C,
-                "8bccea0fd7047727a4ec4db7c5362f36708194037ae2ad0601a468af66abaeef", 7529836L),
+        // 7,529,836바이트 빌드: 패치 지점은 F33 과 같은 handleAltAudioUpdate 의 beq(0x4FC44C).
+        // 같은 beq 바이트가 다른 함수(SSBC DSnk, 0x1C7E8C)에도 있어서, 뒤의 movw r2,#794(1a2300e3)까지 24바이트로 집는다.
+        // (이전 판은 0x1C7E8C 를 집었는데, 그건 안내음 경로와 무관한 오디오 싱크 코드였다 → WRONG_PATCH 로 감지)
+        new Signature("EVO ID6 (7,529,836바이트 계열)", "2c3093e5 33ff2fe1 000050e3 1900000a 243094e5 1a2300e3", 12,
+                null, -1, null, 7529836L),
+    };
+
+    /** 이전 판이 잘못 패치한 지점(크기별). 이 패턴(NOP)이 있으면 원본 복원 후 다시 패치해야 한다. */
+    public static final class WrongPatch {
+        public final long size; public final byte[] pattern; public final int beqIndex;
+        WrongPatch(long size, String patchedHex, int beqIndex) { this.size = size; this.pattern = hex(patchedHex); this.beqIndex = beqIndex; }
+    }
+    public static final WrongPatch[] WRONG_PATCHES = {
+        new WrongPatch(7529836L, "583093e5 33ff2fe1 000050e3 0000a0e1 243094e5 0500a0e1", 12),  // 0x1C7E8C (SSBC DSnk)
     };
 
     /** 하위호환: 기본 서명의 20바이트 패턴. */
     public static final byte[] PATTERN_ORIG = SIGNATURES[0].orig;
     public static final byte[] PATTERN_PATCHED = SIGNATURES[0].patched;
 
-    public enum State { ORIGINAL, PATCHED, UNSUPPORTED, AMBIGUOUS, NOT_ELF }
+    public enum State { ORIGINAL, PATCHED, UNSUPPORTED, AMBIGUOUS, NOT_ELF, WRONG_PATCH }
 
     public static final class Analysis {
         public State state;
@@ -100,6 +108,8 @@ public final class Patch {
         /** 원문과 SHA-256까지 같은 원본인지. */
         public boolean knownOriginal;
         public int origHits, patchedHits;
+        /** 잘못 패치된 지점의 beq 오프셋(WRONG_PATCH 일 때). */
+        public int wrongOffset = -1;
         /** 매칭된 서명 (ORIGINAL/PATCHED일 때). */
         public Signature sig;
 
@@ -128,6 +138,10 @@ public final class Patch {
                     b.append(String.format("패치 지점이 %d곳(원본 %d · 패치 %d)에서 발견되어 하나로 정할 수 없습니다. 지원하지 않습니다.",
                             origHits + patchedHits, origHits, patchedHits));
                     break;
+                case WRONG_PATCH:
+                    b.append(String.format("이전 버전 앱이 잘못된 위치(0x%X)를 패치한 파일입니다. 안내음이 나오지 않는 원인입니다.\n", wrongOffset));
+                    b.append("'복원'에서 Connectivity.orig(원본)로 되돌린 뒤, 다시 진단 → 패치해 주세요. 재부팅은 해도 안전합니다.");
+                    break;
                 case NOT_ELF:
                     b.append("32비트 ARM ELF 실행 파일이 아닙니다. 파일을 잘못 받았을 수 있습니다.");
                     break;
@@ -145,6 +159,11 @@ public final class Patch {
         if (!isArmElf32(f)) { a.state = State.NOT_ELF; return a; }
         // 파일 SHA-256이 검증된 서명(원본 또는 패치본)과 같으면 그 서명만 쓴다. 다른(일반) 서명이
         // 이 펌웨어에서 우연히 orig/patched로 일치해(예: 자연 NOP) AMBIGUOUS가 되는 것을 막는다.
+        for (WrongPatch w : WRONG_PATCHES) {
+            if (w.size != a.size) continue;
+            List<Integer> hits = findAll(f, w.pattern);
+            if (!hits.isEmpty()) { a.state = State.WRONG_PATCH; a.wrongOffset = hits.get(0) + w.beqIndex; return a; }
+        }
         Signature[] pool = SIGNATURES;
         Signature verified = null;
         for (Signature s : SIGNATURES) {

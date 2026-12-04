@@ -289,9 +289,11 @@ public final class Engine {
         ui.step("재부팅 전 파일 확인");
         long l = s.size(LIVE);
         Analysis a = l > 0 ? Patch.analyze(s.download(LIVE, l, prog("라이브 파일 확인 중"))) : null;
-        if (a == null || (a.state != State.ORIGINAL && a.state != State.PATCHED))
+        if (a == null || (a.state != State.ORIGINAL && a.state != State.PATCHED && a.state != State.WRONG_PATCH))
             throw new Abort("Connectivity 상태가 온전하지 않아 재부팅을 막았습니다. '복원'에서 원본을 복원하신 뒤 재부팅해 주세요.");
-        ui.log(a.state == State.PATCHED ? "라이브 파일은 패치된 상태로 온전합니다." : "라이브 파일은 원본 상태입니다.");
+        ui.log(a.state == State.PATCHED ? "라이브 파일은 패치된 상태로 온전합니다."
+                    : a.state == State.WRONG_PATCH ? "라이브 파일은 이전 판의 잘못된 패치 상태입니다(부팅에는 문제없음). 재부팅 후 '복원'으로 원본을 되돌려 주세요."
+                    : "라이브 파일은 원본 상태입니다.");
         if (cmd == null || cmd.trim().isEmpty())
             throw new Abort("재부팅 명령이 비어 있습니다.\n기존 도구에서 쓰던 재부팅 명령을 넣거나, 볼륨 버튼을 길게 눌러 헤드유닛을 재시작해 주세요.");
         ui.step("헤드유닛 재부팅");
@@ -316,9 +318,11 @@ public final class Engine {
             ui.step("재부팅 전 파일 확인");
             long l = s.size(LIVE);
             Analysis a = l > 0 ? Patch.analyze(s.download(LIVE, l, prog("라이브 파일 확인 중"))) : null;
-            if (a == null || (a.state != State.ORIGINAL && a.state != State.PATCHED))
+            if (a == null || (a.state != State.ORIGINAL && a.state != State.PATCHED && a.state != State.WRONG_PATCH))
                 throw new Abort("Connectivity 상태가 온전하지 않아 재부팅을 막았습니다. '복원'에서 원본을 복원하신 뒤 재부팅해 주세요.");
-            ui.log(a.state == State.PATCHED ? "라이브 파일은 패치된 상태로 온전합니다." : "라이브 파일은 원본 상태입니다.");
+            ui.log(a.state == State.PATCHED ? "라이브 파일은 패치된 상태로 온전합니다."
+                    : a.state == State.WRONG_PATCH ? "라이브 파일은 이전 판의 잘못된 패치 상태입니다(부팅에는 문제없음). 재부팅 후 '복원'으로 원본을 되돌려 주세요."
+                    : "라이브 파일은 원본 상태입니다.");
         } else {
             ui.log("진단 없이 재부팅만 진행합니다.");
         }
