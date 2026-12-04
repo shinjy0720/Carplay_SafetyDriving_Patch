@@ -10,6 +10,9 @@ on:
 permissions:
   contents: write
 
+# main 에 올릴 때마다 공개 릴리스 app-android-v1.0.<번호> 로 발행 → 앱이 로그인 없이 확인·받아서 스스로 업데이트.
+# 고정 서명 키(Secrets)로 서명된 빌드만 올린다(키가 다르면 기존 앱 위에 업데이트 설치가 안 됨). 최신 3개만 남김.
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -48,6 +51,29 @@ jobs:
         with:
           name: CarPlayVoicePatcher-apk
           path: out/*
+
+      - name: Publish app update (app-android-v1.0.N)
+        if: ${{ env.KEYSTORE_B64 != '' && github.event_name != 'pull_request' && startsWith(github.ref, 'refs/heads/') }}
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: app-android-v1.0.${{ github.run_number }}
+          name: 앱 업데이트 · Android v1.0.${{ github.run_number }}
+          make_latest: false
+          body: |
+            MINI 카플레이 안심주행 패치 **Android 앱 v1.0.${{ github.run_number }}**.
+            앱을 열면 새 버전 알림이 뜨고 '지금 업데이트'로 바로 설치됩니다(로그인 불필요). 직접 받으려면 아래 APK.
+          files: out/*
+
+      - name: Keep only the latest 3 Android app releases
+        if: ${{ env.KEYSTORE_B64 != '' && github.event_name != 'pull_request' && startsWith(github.ref, 'refs/heads/') }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --paginate --jq '.[] | select(.tag_name | startswith("app-android-v")) | .tag_name' \
+            | sort -t. -k3 -n -r | tail -n +4 | while read -r t; do
+              echo "삭제: $t"; gh release delete "$t" -R "$GITHUB_REPOSITORY" --yes --cleanup-tag || true
+            done
 
       - name: Publish release (tag v*)
         if: startsWith(github.ref, 'refs/tags/v')

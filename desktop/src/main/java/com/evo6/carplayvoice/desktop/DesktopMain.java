@@ -1,6 +1,7 @@
 package com.evo6.carplayvoice.desktop;
 
 import com.evo6.carplayvoice.SshKeys;
+import com.evo6.carplayvoice.core.AppUpdate;
 import com.evo6.carplayvoice.core.DiagReset;
 import com.evo6.carplayvoice.core.Engine;
 import com.evo6.carplayvoice.core.HuShell;
@@ -96,8 +97,9 @@ public class DesktopMain implements Engine.Ui {
         setConnected(false);
         sizeToFit();
         frame.setVisible(true);
-        log("MINI 카플레이 안심주행 패치 (PC) v" + VERSION + " 시작");
+        log("MINI 카플레이 안심주행 패치 (PC) v" + appVersion() + " 시작");
         log("백업 폴더: " + backupDir.getAbsolutePath());
+        checkAppUpdate(false);
     }
 
     // ---------------------------------------------------------------- 공통 UI
@@ -141,6 +143,7 @@ public class DesktopMain implements Engine.Ui {
         status.setMaximumSize(new Dimension(Integer.MAX_VALUE, 38));
         h.add(Box.createVerticalStrut(6));
         h.add(status);
+        h.add(updatePanel());   // 새 앱 버전이 있을 때만 보임
         return h;
     }
 
@@ -440,6 +443,9 @@ public class DesktopMain implements Engine.Ui {
         btn(c, "차량 내부 백업(Connectivity.orig)으로 복원", false, true, () -> { if (acked()) runJob("복원", () -> engine.restoreFromOrig()); });
         btn(c, "앱 백업에서 복원…", false, false, () -> { if (acked()) pickAppBackup(); });
         btn(c, "파일 선택해 복원…", false, false, () -> { if (acked()) restoreFromFile(); });
+        JPanel u = card(box, "앱 업데이트");
+        desc(u, "새 버전이 있으면 프로그램을 열 때 위에 알림이 뜹니다. 여기서 직접 확인할 수도 있습니다(로그인 불필요).", DIM);
+        btn(u, "앱 업데이트 확인 (지금 v" + appVersion() + ")", false, false, this::onAppUpdate);
         return box;
     }
 
@@ -640,6 +646,121 @@ public class DesktopMain implements Engine.Ui {
                 if (f != null) { log("중단됨: " + f); error(name + " 중단", f); }
             });
         });
+    }
+
+    // ---------------------------------------------------------------- 앱 자체 업데이트 (GitHub 공개 릴리스, 로그인 불필요)
+
+    private static final String EXE_NAME = "MINI-CarPlay-SafeDrive-Patch.exe";
+    private JPanel updatePanel;
+    private JLabel updateLabel;
+    private volatile AppUpdate.Info pendingUpdate;
+
+    private static String appVersion() { return System.getProperty("app.version", VERSION); }
+
+    /** 설치된(jpackage) exe 로 돌 때의 빌드 번호. 개발 실행이면 -1(자동 업데이트 안 함). */
+    private static int appBuild() {
+        if (System.getProperty("jpackage.app-path") == null) return -1;
+        return AppUpdate.buildOf(System.getProperty("app.version", ""));
+    }
+
+    private JPanel updatePanel() {
+        updatePanel = new JPanel();
+        updatePanel.setLayout(new BoxLayout(updatePanel, BoxLayout.X_AXIS));
+        updatePanel.setBackground(BG);
+        updatePanel.setAlignmentX(Component.LEFT_ALIGNMENT);
+        updatePanel.setBorder(new EmptyBorder(6, 0, 0, 0));
+        updateLabel = label("", OKC, 13, true);
+        JButton b = new JButton("지금 업데이트");
+        styleBtn(b, true, false);
+        b.addActionListener(e -> onAppUpdate());
+        actions.add(b);
+        updatePanel.add(updateLabel);
+        updatePanel.add(Box.createHorizontalStrut(10));
+        updatePanel.add(b);
+        updatePanel.add(Box.createHorizontalGlue());
+        updatePanel.setVisible(false);
+        return updatePanel;
+    }
+
+    private void checkAppUpdate(boolean manual) {
+        final int cur = appBuild();
+        if (cur <= 0) { if (manual) log("개발 실행(설치된 exe 아님)이라 자동 업데이트를 하지 않습니다."); return; }
+        new Thread(() -> {
+            try {
+                AppUpdate.Info i = AppUpdate.check(AppUpdate.PC_PREFIX, cur, ".zip", "win64");
+                if (i == null) { if (manual) log("최신 버전입니다 (v" + appVersion() + ")."); return; }
+                pendingUpdate = i;
+                SwingUtilities.invokeLater(() -> {
+                    updateLabel.setText("새 버전 v" + i.version() + " 이 나왔습니다 (지금 v" + appVersion() + ").");
+                    updatePanel.setVisible(true);
+                    frame.revalidate();
+                });
+                log("새 앱 버전 v" + i.version() + " 이 있습니다 — 위의 '지금 업데이트'를 누르세요.");
+            } catch (Exception e) {
+                if (manual) log("업데이트 확인 실패: " + e.getMessage());
+            }
+        }, "update-check").start();
+    }
+
+    private void onAppUpdate() {
+        final AppUpdate.Info i = pendingUpdate;
+        if (i == null) { log("앱 업데이트 확인 중…"); checkAppUpdate(true); return; }
+        final String appPath = System.getProperty("jpackage.app-path");
+        if (appPath == null) { log("설치된 exe 로 실행할 때만 업데이트할 수 있습니다."); return; }
+        runJob("앱 업데이트", () -> {
+            File appDir = new File(appPath).getAbsoluteFile().getParentFile();
+            log("새 버전 v" + i.version() + " 받는 중…");
+            byte[] zip = AppUpdate.download(i, this::log);
+            File tmpRoot = java.nio.file.Files.createTempDirectory("safedrive-update-").toFile();
+            AppUpdate.unzip(zip, new File(tmpRoot, "new"));
+            File newDir = findExeDir(new File(tmpRoot, "new"));
+            if (newDir == null) throw new Engine.Abort("받은 zip 에 " + EXE_NAME + " 가 없습니다.");
+            File bat = new File(tmpRoot, "update.bat");
+            java.nio.file.Files.write(bat.toPath(), updaterScript(ProcessHandle.current().pid(), newDir, appDir, tmpRoot)
+                    .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            log("받기 완료. 프로그램을 닫고 새 버전으로 바꾼 뒤 다시 엽니다…");
+            savePrefs();
+            new ProcessBuilder("cmd", "/c", "start", "", "/min", bat.getAbsolutePath()).directory(tmpRoot).start();
+            Thread.sleep(800);
+            System.exit(0);
+        });
+    }
+
+    private static File findExeDir(File dir) {
+        File[] ch = dir.listFiles();
+        if (ch == null) return null;
+        for (File f : ch) if (f.isFile() && f.getName().equalsIgnoreCase(EXE_NAME)) return dir;
+        for (File f : ch) if (f.isDirectory()) { File r = findExeDir(f); if (r != null) return r; }
+        return null;
+    }
+
+    /** 지금 프로그램이 끝나기를 기다렸다가 새 파일로 덮어쓰고 다시 실행하는 배치 파일. */
+    static String updaterScript(long pid, File newDir, File appDir, File tmpRoot) {
+        String src = newDir.getAbsolutePath(), dst = appDir.getAbsolutePath(), tmp = tmpRoot.getAbsolutePath();
+        return String.join("\r\n",
+                "@echo off",
+                "chcp 65001 >nul",
+                "title MINI CarPlay SafeDrive Patch update",
+                "set /a n=0",
+                ":wait",
+                "tasklist /FI \"PID eq " + pid + "\" /FO CSV /NH 2>nul | findstr /C:\"\\\"" + pid + "\\\"\" >nul",
+                "if not errorlevel 1 (",
+                "  set /a n+=1",
+                "  if %n% GEQ 60 goto copy",
+                "  timeout /t 1 /nobreak >nul",
+                "  goto wait",
+                ")",
+                ":copy",
+                "robocopy \"" + src + "\" \"" + dst + "\" /E /R:10 /W:1 /NFL /NDL /NJH /NJS /NP >nul",
+                "if errorlevel 8 (",
+                "  echo Update copy failed. Check that the folder is writable, then run the update again.",
+                "  pause",
+                "  exit /b 1",
+                ")",
+                "start \"\" \"" + dst + "\\" + EXE_NAME + "\"",
+                "rmdir /s /q \"" + tmp + "\\new\"",
+                "(goto) 2>nul & del \"%~f0\"",
+                "");
     }
 
     private void setActionsEnabled(boolean e) { for (JButton b : actions) b.setEnabled(e); }

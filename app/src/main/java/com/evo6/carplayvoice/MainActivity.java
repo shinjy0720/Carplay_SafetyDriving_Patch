@@ -96,6 +96,7 @@ public class MainActivity extends Activity implements Engine.Ui {
         showPage(0);
         log("MINI 카플레이 안심주행 패치 v" + BuildConfig.VERSION_NAME + " 시작");
         log("백업 폴더: " + dir.getAbsolutePath());
+        checkAppUpdate(false);
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 1);
         }
@@ -161,6 +162,21 @@ public class MainActivity extends Activity implements Engine.Ui {
         credit.setTextColor(DIM); credit.setTextSize(11);
         header.addView(title); header.addView(sub); header.addView(credit);
         root.addView(header);
+
+        // 새 앱 버전 알림 (있을 때만 보임)
+        updateBox = new LinearLayout(this);
+        updateBox.setOrientation(LinearLayout.VERTICAL);
+        updateBox.setBackground(round(CARD, OKC, 14));
+        updateBox.setPadding(dp(16), dp(12), dp(16), dp(12));
+        updateText = new TextView(this);
+        updateText.setTextColor(TEXT);
+        updateText.setTextSize(14);
+        updateBox.addView(updateText);
+        action(updateBox, "지금 업데이트", v -> onAppUpdate());
+        updateBox.setVisibility(View.GONE);
+        LinearLayout.LayoutParams ulp = new LinearLayout.LayoutParams(MATCH, WRAP);
+        ulp.setMargins(dp(12), 0, dp(12), dp(8));
+        root.addView(updateBox, ulp);
 
         // 연결 상태 바 (전체 폭, 초록/빨강)
         status = new TextView(this);
@@ -595,6 +611,9 @@ public class MainActivity extends Activity implements Engine.Ui {
             startActivityForResult(i, REQ_RESTORE_FILE);
         });
         text(p, "SSH가 열리지 않는 상태에서는 이 앱으로 복구할 수 없습니다. 그래서 재부팅은 반드시 검증이 끝난 뒤 정차 상태에서만 하세요.", 13, false);
+        text(p, "앱 업데이트", 18, true);
+        text(p, "새 버전이 있으면 앱을 열 때 맨 위에 알림이 뜹니다. 여기서 직접 확인할 수도 있습니다(로그인 불필요).", 14, false);
+        action(p, "앱 업데이트 확인 (지금 v" + BuildConfig.VERSION_NAME + ")", v -> onAppUpdate());
         return p;
     }
 
@@ -865,6 +884,107 @@ public class MainActivity extends Activity implements Engine.Ui {
                 }
             });
         });
+    }
+
+    // ------------------------------------------------------------------ 앱 자체 업데이트 (GitHub 공개 릴리스, 로그인 불필요)
+
+    private static final String ACTION_INSTALL_STATUS = "com.evo6.carplayvoice.INSTALL_STATUS";
+    private LinearLayout updateBox;
+    private TextView updateText;
+    private volatile com.evo6.carplayvoice.core.AppUpdate.Info pendingUpdate;
+
+    /** 새 앱 버전 확인(백그라운드). manual=true 면 결과를 로그에 남긴다. */
+    private void checkAppUpdate(final boolean manual) {
+        new Thread(() -> {
+            try {
+                final com.evo6.carplayvoice.core.AppUpdate.Info i = com.evo6.carplayvoice.core.AppUpdate.check(
+                        com.evo6.carplayvoice.core.AppUpdate.ANDROID_PREFIX, BuildConfig.VERSION_CODE, ".apk", null);
+                if (i == null) {
+                    if (manual) log("최신 버전입니다 (v" + BuildConfig.VERSION_NAME + ").");
+                    return;
+                }
+                pendingUpdate = i;
+                main.post(() -> {
+                    updateText.setText("새 버전 v" + i.version() + " 이 나왔습니다 (지금 v" + BuildConfig.VERSION_NAME
+                            + "). '지금 업데이트'를 누르면 바로 받아서 설치합니다.");
+                    updateBox.setVisibility(View.VISIBLE);
+                });
+                log("새 앱 버전 v" + i.version() + " 이 있습니다 — 맨 위 '지금 업데이트'를 누르세요.");
+            } catch (Exception e) {
+                if (manual) log("업데이트 확인 실패: " + e.getMessage());
+            }
+        }, "update-check").start();
+    }
+
+    private void onAppUpdate() {
+        if (busy) { toast("다른 작업이 진행 중입니다."); return; }
+        final com.evo6.carplayvoice.core.AppUpdate.Info i = pendingUpdate;
+        if (i == null) { log("앱 업데이트 확인 중…"); checkAppUpdate(true); return; }
+        if (!getPackageManager().canRequestPackageInstalls()) {
+            new AlertDialog.Builder(this).setTitle("처음 한 번만")
+                    .setMessage("다음 화면에서 이 앱의 '출처를 알 수 없는 앱 설치'를 허용한 뒤, 돌아와서 '지금 업데이트'를 다시 눌러 주세요.")
+                    .setPositiveButton("설정 열기", (d, w) -> startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                            android.net.Uri.parse("package:" + getPackageName()))))
+                    .setNegativeButton("취소", null).show();
+            return;
+        }
+        run("앱 업데이트", () -> {
+            log("새 버전 v" + i.version() + " 받는 중…");
+            byte[] apk = com.evo6.carplayvoice.core.AppUpdate.download(i, this::log);
+            File f = new File(getCacheDir(), "update.apk");
+            try (java.io.FileOutputStream os = new java.io.FileOutputStream(f)) { os.write(apk); }
+            // 받은 파일이 정말 이 앱의 더 높은 버전인지 확인
+            android.content.pm.PackageInfo pi = getPackageManager().getPackageArchiveInfo(f.getAbsolutePath(), 0);
+            if (pi == null || !getPackageName().equals(pi.packageName))
+                throw new Engine.Abort("받은 파일이 이 앱의 설치 파일이 아닙니다.");
+            long vc = Build.VERSION.SDK_INT >= 28 ? pi.getLongVersionCode() : pi.versionCode;
+            if (vc <= BuildConfig.VERSION_CODE) throw new Engine.Abort("받은 버전이 지금보다 높지 않습니다.");
+            installApk(f);
+            log("설치 화면이 뜨면 '업데이트'를 누르세요. 끝나면 새 버전으로 다시 열면 됩니다.");
+        });
+    }
+
+    /** 안드로이드 PackageInstaller 로 설치(사용자 확인 화면은 시스템이 띄움). */
+    private void installApk(File f) throws Exception {
+        android.content.pm.PackageInstaller pkgi = getPackageManager().getPackageInstaller();
+        android.content.pm.PackageInstaller.SessionParams sp = new android.content.pm.PackageInstaller.SessionParams(
+                android.content.pm.PackageInstaller.SessionParams.MODE_FULL_INSTALL);
+        sp.setAppPackageName(getPackageName());
+        int id = pkgi.createSession(sp);
+        try (android.content.pm.PackageInstaller.Session s = pkgi.openSession(id)) {
+            try (java.io.OutputStream out = s.openWrite("update.apk", 0, f.length());
+                 java.io.InputStream in = new java.io.FileInputStream(f)) {
+                byte[] buf = new byte[65536];
+                int n;
+                while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                s.fsync(out);
+            }
+            Intent cb = new Intent(this, MainActivity.class).setAction(ACTION_INSTALL_STATUS);
+            int fl = android.app.PendingIntent.FLAG_UPDATE_CURRENT
+                    | (Build.VERSION.SDK_INT >= 31 ? android.app.PendingIntent.FLAG_MUTABLE : 0);
+            android.app.PendingIntent p = android.app.PendingIntent.getActivity(this, 0, cb, fl);
+            s.commit(p.getIntentSender());
+        }
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        if (intent == null || !ACTION_INSTALL_STATUS.equals(intent.getAction())) return;
+        int st = intent.getIntExtra(android.content.pm.PackageInstaller.EXTRA_STATUS, -999);
+        if (st == android.content.pm.PackageInstaller.STATUS_PENDING_USER_ACTION) {
+            @SuppressWarnings("deprecation")
+            Intent confirm = intent.getParcelableExtra(Intent.EXTRA_INTENT);
+            if (confirm != null) {
+                confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(confirm);
+            }
+        } else if (st == android.content.pm.PackageInstaller.STATUS_SUCCESS) {
+            log("업데이트 설치 완료.");
+        } else {
+            log("업데이트가 설치되지 않았습니다: " + intent.getStringExtra(android.content.pm.PackageInstaller.EXTRA_STATUS_MESSAGE)
+                    + " (취소했거나, 지금 앱과 서명이 다른 경우입니다)");
+        }
     }
 
     private void setActionsEnabled(boolean e) { for (Button b : actions) b.setEnabled(e); }

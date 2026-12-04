@@ -9,6 +9,8 @@ on:
 permissions:
   contents: write
 
+# main 에 올릴 때마다 공개 릴리스 app-pc-v1.0.<번호> 로 발행 → PC 프로그램이 로그인 없이 확인·받아서 스스로 업데이트. 최신 3개만 남김.
+
 jobs:
   build:
     runs-on: windows-latest
@@ -36,6 +38,7 @@ jobs:
             app/src/main/java/com/evo6/carplayvoice/core/HuShell.java \
             app/src/main/java/com/evo6/carplayvoice/core/Engine.java \
             app/src/main/java/com/evo6/carplayvoice/core/DiagReset.java \
+            app/src/main/java/com/evo6/carplayvoice/core/AppUpdate.java \
             app/src/main/java/com/evo6/carplayvoice/SshKeys.java \
             desktop/src/main/java/com/evo6/carplayvoice/desktop/DesktopNet.java \
             desktop/src/main/java/com/evo6/carplayvoice/desktop/DesktopMain.java
@@ -60,6 +63,7 @@ jobs:
             --main-jar app.jar \
             --main-class com.evo6.carplayvoice.desktop.DesktopMain \
             --java-options "-Dfile.encoding=UTF-8" \
+            --java-options "-Dapp.version=$APPVER" \
             --dest build/out
 
       - name: Zip
@@ -76,6 +80,31 @@ jobs:
           path: |
             MINI-CarPlay-SafeDrive-Patch-win64-*.zip
             SHA256SUMS-win.txt
+
+      - name: Publish app update (app-pc-v1.0.N)
+        if: ${{ github.event_name != 'pull_request' && startsWith(github.ref, 'refs/heads/') }}
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: app-pc-v1.0.${{ github.run_number }}
+          name: 앱 업데이트 · PC v1.0.${{ github.run_number }}
+          make_latest: false
+          body: |
+            MINI 카플레이 안심주행 패치 **PC(Windows) 프로그램 v1.0.${{ github.run_number }}**.
+            프로그램을 열면 새 버전 알림이 뜨고 '지금 업데이트'로 바로 바뀝니다(로그인 불필요). 처음 설치는 아래 zip 을 풀어 exe 실행.
+          files: |
+            MINI-CarPlay-SafeDrive-Patch-win64-*.zip
+            SHA256SUMS-win.txt
+
+      - name: Keep only the latest 3 PC app releases
+        if: ${{ github.event_name != 'pull_request' && startsWith(github.ref, 'refs/heads/') }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --paginate --jq '.[] | select(.tag_name | startswith("app-pc-v")) | .tag_name' \
+            | sort -t. -k3 -n -r | tail -n +4 | while read -r t; do
+              echo "삭제: $t"; gh release delete "$t" -R "$GITHUB_REPOSITORY" --yes --cleanup-tag || true
+            done
 
       - name: Publish release (tag v*)
         if: startsWith(github.ref, 'refs/tags/v')
