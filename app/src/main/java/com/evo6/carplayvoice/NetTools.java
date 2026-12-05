@@ -55,6 +55,33 @@ final class NetTools {
         return null;
     }
 
+    /**
+     * USB-이더넷 어댑터에서 올라온 링크로컬(169.254.x) IPv4 주소들.
+     * 일부 폰은 USB-이더넷을 ConnectivityManager 에 TRANSPORT_ETHERNET 네트워크로 등록하지 않지만
+     * (그래서 find() 가 null), java.net 인터페이스로는 169.254 주소가 보인다. 이게 하나라도 있으면
+     * 어댑터·케이블·차가 살아있다는 뜻 — Network 객체 없이 기본(커널) 라우팅으로 169.254 대역에 바로 닿는다
+     * (링크로컬은 그 인터페이스로 라우팅됨 — 바바리안 SSH 등이 되는 이유).
+     */
+    static List<String> wiredLinkLocalIps() {
+        List<String> r = new ArrayList<>();
+        try {
+            for (java.net.NetworkInterface ni : Collections.list(java.net.NetworkInterface.getNetworkInterfaces())) {
+                if (ni.isLoopback() || !ni.isUp()) continue;
+                String nm = ni.getName() == null ? "" : ni.getName().toLowerCase(java.util.Locale.ROOT);
+                if (nm.startsWith("wlan") || nm.startsWith("rmnet") || nm.startsWith("ccmni")
+                        || nm.startsWith("p2p") || nm.startsWith("tun") || nm.startsWith("dummy")) continue; // Wi-Fi/모바일/VPN 제외
+                for (java.net.InterfaceAddress ia : ni.getInterfaceAddresses()) {
+                    java.net.InetAddress a = ia.getAddress();
+                    if (a instanceof Inet4Address) {
+                        String ip = a.getHostAddress();
+                        if (ip != null && ip.startsWith("169.254.") && !r.contains(ip)) r.add(ip);
+                    }
+                }
+            }
+        } catch (Exception ignored) {}
+        return r;
+    }
+
     /** 휴대폰이 그 네트워크에서 받은 IPv4 주소들. */
     static List<String> ipv4(Context c, Network n) {
         List<String> r = new ArrayList<>();

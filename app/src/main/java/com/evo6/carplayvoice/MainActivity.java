@@ -659,12 +659,23 @@ public class MainActivity extends Activity implements Engine.Ui {
             engine.detach();
             main.post(() -> setConnected(false));
             Network n = NetTools.find(this, m);
-            if (m == NetTools.MODE_ETHERNET && n == null)
-                throw new Engine.Abort("이더넷 어댑터 네트워크를 찾지 못했습니다. 어댑터·케이블 연결과 시동(ACC)을 확인해 주세요.");
+            List<String> wiredFallback = null;
+            if (m == NetTools.MODE_ETHERNET && n == null) {
+                // 폰이 USB-이더넷을 TRANSPORT_ETHERNET 로 등록 안 해도, 169.254 인터페이스가 있으면
+                // 어댑터·케이블·차는 살아있는 것 — 중단하지 말고 직접 라우팅으로 진행(바바리안 SSH 와 동일).
+                wiredFallback = NetTools.wiredLinkLocalIps();
+                if (wiredFallback.isEmpty())
+                    throw new Engine.Abort("이더넷 어댑터 네트워크를 찾지 못했습니다. 어댑터·케이블 연결과 시동(ACC)을 확인해 주세요.");
+                log("이더넷 Network 객체는 없지만 169.254 인터페이스 감지(" + String.join(", ", wiredFallback)
+                        + ") — 직접 라우팅으로 진행합니다.");
+            }
             if (m == NetTools.MODE_WIFI && n == null)
                 throw new Engine.Abort("Wi-Fi 네트워크를 찾지 못했습니다. 휴대폰을 Wi-Fi OBD 어댑터의 Wi-Fi에 먼저 연결해 주세요.");
             List<String> mine = NetTools.ipv4(this, n);
-            String info = n == null ? "기본 네트워크" : (m == NetTools.MODE_WIFI ? "Wi-Fi" : "이더넷") + " · 휴대폰 주소 "
+            if (mine.isEmpty() && wiredFallback != null) mine = wiredFallback;
+            String info = (n == null && wiredFallback != null)
+                    ? "이더넷(직접 라우팅) · 휴대폰 주소 " + String.join(", ", mine)
+                    : n == null ? "기본 네트워크" : (m == NetTools.MODE_WIFI ? "Wi-Fi" : "이더넷") + " · 휴대폰 주소 "
                     + (mine.isEmpty() ? "(주소 없음)" : String.join(", ", mine));
             log(info);
             main.post(() -> netInfo.setText(info));
