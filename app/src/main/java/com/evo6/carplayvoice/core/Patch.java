@@ -73,10 +73,14 @@ public final class Patch {
     public static final Signature[] SIGNATURES = {
         new Signature("EVO ID6 (F33 LCI 계열)", "2c3093e5 33ff2fe1 000050e3 1900000a 243094e5", 12,
                 null, -1, null, 7529956L),
-        // 7,520,740바이트 빌드: 거의 같은 코드가 2곳이라(한 곳은 자연 NOP) 24바이트로 늘려 진짜 지점만 집는다.
-        new Signature("EVO ID6 (7,520,740바이트 계열)", "243093e5 33ff2fe1 000050e3 1900000a 243094e5 0310a0e3", 12,
-                "f2c8259354f6de990e818a2601088bda46a8d83f4adaea037b4ac685b509de3d", 0x5044c8,
-                "f28f806f9bc7ae42d35cc9948c6ed420d2f845d33103827e88ca53b2f4e1f836", 7520740L),
+        // 7,520,740바이트 빌드: 진짜 지점은 handleAltAudioUpdate 의 beq(0x4FB988, trace 문자열 ref 0x4FB8B4).
+        // 같은 beq 바이트가 다른 함수(0x5044C8)에도 있는데, 그쪽 6번째 명령은 0310a0e3, 진짜 지점은 1a2300e3 라 구분된다.
+        // 2026-12-05 정정: 이전 등록은 원본/패치를 거꾸로 + 지점도 0x5044C8(엉뚱한 함수)이었다.
+        //   원본 0d5defff… 를 0x4FB988 에서 패치하면 f2c825… 가 된다(= 이전의 잘못된 "원본").
+        //   이전의 "패치본" f28f806f 는 거기에 0x5044C8 까지 또 NOP 한 이중 오패치였음.
+        new Signature("EVO ID6 (7,520,740바이트 계열)", "243093e5 33ff2fe1 000050e3 1900000a 243094e5 1a2300e3", 12,
+                "0d5defff496134f557ee98a780e2bc019bf735fbd29e67f2c2e195bbfb862374", 0x4FB988,
+                "f2c8259354f6de990e818a2601088bda46a8d83f4adaea037b4ac685b509de3d", 7520740L),
         // 7,529,836바이트 빌드: 패치 지점은 F33 과 같은 handleAltAudioUpdate 의 beq(0x4FC44C).
         // 같은 beq 바이트가 다른 함수(SSBC DSnk, 0x1C7E8C)에도 있어서, 뒤의 movw r2,#794(1a2300e3)까지 24바이트로 집는다.
         // (이전 판은 0x1C7E8C 를 집었는데, 그건 안내음 경로와 무관한 오디오 싱크 코드였다 → WRONG_PATCH 로 감지)
@@ -94,6 +98,7 @@ public final class Patch {
     }
     public static final WrongPatch[] WRONG_PATCHES = {
         new WrongPatch(7529836L, "583093e5 33ff2fe1 000050e3 0000a0e1 243094e5 0500a0e1", 12),  // 0x1C7E8C (SSBC DSnk)
+        new WrongPatch(7520740L, "243093e5 33ff2fe1 000050e3 0000a0e1 243094e5 0310a0e3", 12),  // 0x5044C8 (엉뚱한 함수, 이전 오패치)
     };
 
     /** 하위호환: 기본 서명의 20바이트 패턴. */
