@@ -74,13 +74,6 @@ jobs:
           cd ../..
           sha256sum MINI-CarPlay-SafeDrive-Patch-win64-*.zip | tee SHA256SUMS-win.txt
 
-      - uses: actions/upload-artifact@v4
-        with:
-          name: MINI-CarPlay-SafeDrive-Patch-windows
-          path: |
-            MINI-CarPlay-SafeDrive-Patch-win64-*.zip
-            SHA256SUMS-win.txt
-
       - name: Publish app update (app-pc-v1.0.N)
         if: ${{ github.event_name != 'pull_request' && startsWith(github.ref, 'refs/heads/') }}
         uses: softprops/action-gh-release@v2

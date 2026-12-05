@@ -47,11 +47,6 @@ jobs:
           cp app/build/outputs/apk/release/app-release.apk "out/CarPlayVoicePatcher-v1.0.${GITHUB_RUN_NUMBER}.apk"
           sha256sum out/*.apk | tee out/SHA256SUMS.txt
 
-      - uses: actions/upload-artifact@v4
-        with:
-          name: CarPlayVoicePatcher-apk
-          path: out/*
-
       - name: Publish app update (app-android-v1.0.N)
         if: ${{ env.KEYSTORE_B64 != '' && github.event_name != 'pull_request' && startsWith(github.ref, 'refs/heads/') }}
         uses: softprops/action-gh-release@v2
