@@ -661,13 +661,15 @@ public class MainActivity extends Activity implements Engine.Ui {
             Network n = NetTools.find(this, m);
             List<String> wiredFallback = null;
             if (m == NetTools.MODE_ETHERNET && n == null) {
-                // 폰이 USB-이더넷을 TRANSPORT_ETHERNET 로 등록 안 해도, 169.254 인터페이스가 있으면
-                // 어댑터·케이블·차는 살아있는 것 — 중단하지 말고 직접 라우팅으로 진행(바바리안 SSH 와 동일).
+                // 많은 폰이 USB-이더넷을 TRANSPORT_ETHERNET 로 등록하지 않는다(바바리안 SSH 는 멀쩡히 붙음).
+                // 그래서 중단하지 않고, Network 객체 없이 직접(커널) 라우팅으로 진행한다 — 링크로컬(169.254)은
+                // 어댑터 인터페이스로 라우팅된다. (설치 앱도 같은 방식으로 유선이 동작한다.)
                 wiredFallback = NetTools.wiredLinkLocalIps();
-                if (wiredFallback.isEmpty())
-                    throw new Engine.Abort("이더넷 어댑터 네트워크를 찾지 못했습니다. 어댑터·케이블 연결과 시동(ACC)을 확인해 주세요.");
-                log("이더넷 Network 객체는 없지만 169.254 인터페이스 감지(" + String.join(", ", wiredFallback)
-                        + ") — 직접 라우팅으로 진행합니다.");
+                if (!wiredFallback.isEmpty())
+                    log("이더넷 Network 객체는 없지만 169.254 인터페이스 감지(" + String.join(", ", wiredFallback)
+                            + ") — 직접 라우팅으로 진행합니다.");
+                else
+                    log("이더넷이 TRANSPORT_ETHERNET 으로 안 떠서 직접 라우팅으로 시도합니다. 안 되면 '휴대폰 기본 네트워크'로 IP 169.254.199.99 직접 입력하거나 어댑터·케이블·시동(ACC)을 확인하세요.");
             }
             if (m == NetTools.MODE_WIFI && n == null)
                 throw new Engine.Abort("Wi-Fi 네트워크를 찾지 못했습니다. 휴대폰을 Wi-Fi OBD 어댑터의 Wi-Fi에 먼저 연결해 주세요.");
