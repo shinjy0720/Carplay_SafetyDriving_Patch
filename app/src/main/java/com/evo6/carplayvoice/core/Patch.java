@@ -102,6 +102,10 @@ public final class Patch {
         new Signature("EVO ID6 (7,529,836바이트 계열)", "2c3093e5 33ff2fe1 000050e3 1900000a 243094e5 1a2300e3", 12,
                 "e05c11b74064bd09b72b7992330e9512e0cc1a659357df3473b92dea73c8de0f", 0x4FC44C,
                 "28d532c156cbf8349f5f7fab33433ffb8611a1f43fcaffbc0058150757611316", 7529836L),
+        // 7,529,164바이트 빌드: 자동 탐지로 handleAltAudioUpdate 의 beq(0x4FC22C) 확인. 2026-12-05 원본 등록.
+        new Signature("EVO ID6 (7,529,164바이트 계열)", "2c3093e5 33ff2fe1 000050e3 1900000a 243094e5 1a2300e3", 12,
+                "696f3c416b244b6ebd1a296400b37ccb8e9ba2c9022269b36980dafe0b279f8b", 0x4FC22C,
+                "7623523aa2338a10aca3bf4d1deec0295bb9821132e65c56c0ad7ed302235c20", 7529164L),
     };
 
     /** 이전 판이 잘못 패치한 지점(크기별). 이 패턴(NOP)이 있으면 원본 복원 후 다시 패치해야 한다. */
