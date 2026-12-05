@@ -67,6 +67,19 @@ public final class Patch {
             this.verifiedPatchedSha = verifiedPatchedSha;
             this.expectedSize = expectedSize;
         }
+        /** 자동 탐지용: 파일에서 떼어온 24바이트 구간으로 서명을 만든다(beq 위치는 BEQ 로 강제). */
+        Signature(String name, byte[] region24, int beqIndex) {
+            this.name = name;
+            this.orig = region24.clone();
+            System.arraycopy(BEQ, 0, this.orig, beqIndex, 4);
+            this.beqIndex = beqIndex;
+            this.patched = this.orig.clone();
+            System.arraycopy(NOP, 0, this.patched, beqIndex, 4);
+            this.verifiedSha = null;
+            this.verifiedBeqOffset = -1;
+            this.verifiedPatchedSha = null;
+            this.expectedSize = 0;
+        }
     }
 
     /** 알려진 서명 목록. 다른 펌웨어의 패턴을 확인하면 여기에 한 줄씩 추가만 하면 된다. */
@@ -118,6 +131,7 @@ public final class Patch {
         public int origHits, patchedHits;
         /** 잘못 패치된 지점의 beq 오프셋(WRONG_PATCH 일 때). */
         public int wrongOffset = -1;
+        public boolean autoDetected = false;  // 서명표가 아니라 handleAltAudioUpdate 기준으로 자동 탐지했는가
         /** 매칭된 서명 (ORIGINAL/PATCHED일 때). */
         public Signature sig;
 
@@ -136,8 +150,10 @@ public final class Patch {
                     b.append(String.format("원본 상태 (beq 19 00 00 0a) · 위치 0x%X (블록 %d)\n", beqOffset(), beqBlock()));
                     b.append(knownOriginal ? (KNOWN_SHA256.equals(sha256) ? "원문에서 검증된 원본과 SHA-256이 같습니다. 패치 가능합니다."
                                     : "검증된 원본(" + (sig != null ? sig.name : "?") + ")과 SHA-256이 같습니다. 패치 가능합니다.")
-                            : "원문과 SHA-256이 다른 펌웨어입니다. 서명 \"" + (sig != null ? sig.name : "?")
-                              + "\"이(가) 한 곳에서만 발견되었지만 검증되지 않은 조합입니다.");
+                            : autoDetected
+                              ? "handleAltAudioUpdate 함수에서 패치 지점을 자동으로 찾았습니다. 패치할 수 있지만, 이 빌드 자체는 아직 실차 검증 전입니다."
+                              : "원문과 SHA-256이 다른 펌웨어입니다. 서명 \"" + (sig != null ? sig.name : "?")
+                                + "\"이(가) 한 곳에서만 발견되었지만 검증되지 않은 조합입니다.");
                     break;
                 case PATCHED:
                     b.append(String.format("이미 패치된 차량입니다. (nop 00 00 a0 e1 · 위치 0x%X)\n", beqOffset()));
@@ -173,6 +189,38 @@ public final class Patch {
             List<Integer> hits = findAll(f, w.pattern);
             if (!hits.isEmpty()) { a.state = State.WRONG_PATCH; a.wrongOffset = hits.get(0) + w.beqIndex; return a; }
         }
+        // --- handleAltAudioUpdate 기준 자동 탐지(기본 경로) ---
+        // 서명표에 없는 새 빌드라도, 로그 문자열 "handleAltAudioUpdate" 를 참조하는 함수 안의 beq 를 직접 찾아 패치 지점을 정한다.
+        // (엉뚱한 함수에 같은 beq 바이트가 있어도 그쪽은 이 문자열을 참조하지 않으므로 걸리지 않는다.)
+        int autoOff = autoLocateBeq(f);
+        if (autoOff >= 12 && autoOff + 4 <= f.length && autoOff % 4 == 0) {
+            byte[] cur = new byte[]{f[autoOff], f[autoOff + 1], f[autoOff + 2], f[autoOff + 3]};
+            boolean isBeq = java.util.Arrays.equals(cur, BEQ), isNop = java.util.Arrays.equals(cur, NOP);
+            if (isBeq || isNop) {
+                byte[] region = new byte[24];
+                System.arraycopy(f, autoOff - 12, region, 0, 24);
+                a.autoDetected = true;
+                a.regionOffset = autoOff - 12;
+                a.sig = new Signature("자동 탐지(handleAltAudioUpdate)", region, 12);
+                if (isBeq) {
+                    a.state = State.ORIGINAL;
+                    a.origHits = 1;
+                    a.knownOriginal = (KNOWN_SHA256.equals(a.sha256) && autoOff == KNOWN_BEQ_OFFSET);
+                    if (!a.knownOriginal) {
+                        for (Signature vs : SIGNATURES) {
+                            if (vs.verifiedSha != null && vs.verifiedSha.equals(a.sha256) && autoOff == vs.verifiedBeqOffset) {
+                                a.knownOriginal = true; a.sig = vs; break;
+                            }
+                        }
+                    }
+                } else {
+                    a.state = State.PATCHED;
+                    a.patchedHits = 1;
+                }
+                return a;
+            }
+        }
+
         Signature[] pool = SIGNATURES;
         Signature verified = null;
         for (Signature s : SIGNATURES) {
@@ -222,6 +270,68 @@ public final class Patch {
         byte[] out = original.clone();
         System.arraycopy(NOP, 0, out, a.beqOffset(), 4);
         return out;
+    }
+
+    private static long u32le(byte[] f, int o) {
+        return (f[o] & 0xffL) | ((f[o + 1] & 0xffL) << 8) | ((f[o + 2] & 0xffL) << 16) | ((f[o + 3] & 0xffL) << 24);
+    }
+    private static int u16le(byte[] f, int o) { return (f[o] & 0xff) | ((f[o + 1] & 0xff) << 8); }
+
+    private static int indexOf(byte[] f, byte[] pat, int from) {
+        outer:
+        for (int i = Math.max(0, from); i + pat.length <= f.length; i++) {
+            for (int j = 0; j < pat.length; j++) if (f[i + j] != pat[j]) continue outer;
+            return i;
+        }
+        return -1;
+    }
+
+    /**
+     * handleAltAudioUpdate 로그 문자열을 참조하는 함수 안의 beq(패치 지점) 파일 오프셋을 찾는다. 못 찾으면 -1.
+     * 안전하게: ELF LOAD 로 문자열 VA 계산 → 그 VA 를 가리키는 4바이트 정렬 워드가 정확히 1개 → 그 근처(600바이트)에서
+     * "33ff2fe1 000050e3 <beq>" 가 정확히 1개일 때만, beq 워드가 BEQ/NOP 이면 그 오프셋을 돌려준다. 하나라도 어긋나면 -1(서명표로 폴백).
+     */
+    static int autoLocateBeq(byte[] f) {
+        try {
+            if (!isArmElf32(f) || f.length < 64) return -1;
+            int phoff = (int) u32le(f, 28), phentsize = u16le(f, 42), phnum = u16le(f, 44);
+            if (phoff <= 0 || phentsize < 32 || phnum <= 0 || (long) phoff + (long) phentsize * phnum > f.length) return -1;
+            long[][] loads = new long[phnum][];
+            int nl = 0;
+            for (int i = 0; i < phnum; i++) {
+                int e = phoff + phentsize * i;
+                if (u32le(f, e) == 1) {  // PT_LOAD
+                    loads[nl++] = new long[]{u32le(f, e + 4), u32le(f, e + 8), u32le(f, e + 16)}; // off, vaddr, filesz
+                }
+            }
+            if (nl == 0) return -1;
+            int sOff = indexOf(f, "handleAltAudioUpdate".getBytes(StandardCharsets.US_ASCII), 0);
+            if (sOff < 0) return -1;
+            long sVa = -1;
+            for (int i = 0; i < nl; i++) {
+                long off = loads[i][0], va = loads[i][1], fsz = loads[i][2];
+                if (sOff >= off && sOff < off + fsz) { sVa = va + (sOff - off); break; }
+            }
+            if (sVa < 0) return -1;
+            int ref = -1, refCount = 0;
+            for (int i = 0; i + 4 <= f.length; i += 4) {
+                if (u32le(f, i) == sVa) { refCount++; ref = i; if (refCount > 1) return -1; }
+            }
+            if (refCount != 1) return -1;
+            byte[] pre = hex("33ff2fe1000050e3");  // beq 직전 두 명령(clz 결과 비교)
+            int found = -1, cnt = 0, end = Math.min(f.length - 12, ref + 600);
+            for (int i = ref; i <= end; i += 4) {
+                boolean m = true;
+                for (int j = 0; j < pre.length; j++) if (f[i + j] != pre[j]) { m = false; break; }
+                if (!m) continue;
+                int bo = i + 8;
+                byte[] w = new byte[]{f[bo], f[bo + 1], f[bo + 2], f[bo + 3]};
+                if (java.util.Arrays.equals(w, BEQ) || java.util.Arrays.equals(w, NOP)) { cnt++; found = bo; if (cnt > 1) return -1; }
+            }
+            return cnt == 1 ? found : -1;
+        } catch (RuntimeException e) {
+            return -1;
+        }
     }
 
     public static boolean isArmElf32(byte[] f) {
