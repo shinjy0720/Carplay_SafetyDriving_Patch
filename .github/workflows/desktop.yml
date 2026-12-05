@@ -9,7 +9,7 @@ on:
 permissions:
   contents: write
 
-# main 에 올릴 때마다 공개 릴리스 app-pc-v1.0.<번호> 로 발행 → PC 프로그램이 로그인 없이 확인·받아서 스스로 업데이트. 최신 3개만 남김.
+# main 에 올릴 때마다 공개 릴리스 app-pc-v2.0.<패치>-<빌드> 로 발행 → PC 프로그램이 로그인 없이 확인·받아서 스스로 업데이트. 최신 3개만 남김.
 
 jobs:
   build:
@@ -51,10 +51,18 @@ jobs:
             -C build/classes .
           cp build/libs/jsch-0.2.16.jar build/input/
 
+      # 표시 버전 2.0.<패치>: 패치 = 실행 번호 - 22 (2.0.0 부터). 태그 끝엔 실행 번호를 남겨 예전 프로그램 자동 업데이트 호환.
+      - name: App version
+        shell: bash
+        run: |
+          P=$((GITHUB_RUN_NUMBER - 22)); [ $P -lt 0 ] && P=0
+          echo "APP_VER=2.0.$P" >> "$GITHUB_ENV"
+          echo "앱 버전 2.0.$P (빌드 $GITHUB_RUN_NUMBER)"
+
       - name: jpackage (app-image, no installer -> WiX 불필요)
         shell: bash
         run: |
-          APPVER="1.0.$GITHUB_RUN_NUMBER"
+          APPVER="${{ env.APP_VER }}"
           jpackage --type app-image \
             --name "MINI-CarPlay-SafeDrive-Patch" \
             --app-version "$APPVER" \
@@ -64,25 +72,26 @@ jobs:
             --main-class com.evo6.carplayvoice.desktop.DesktopMain \
             --java-options "-Dfile.encoding=UTF-8" \
             --java-options "-Dapp.version=$APPVER" \
+            --java-options "-Dapp.build=$GITHUB_RUN_NUMBER" \
             --dest build/out
 
       - name: Zip
         shell: bash
         run: |
           cd build/out
-          7z a -r "../../MINI-CarPlay-SafeDrive-Patch-win64-v1.0.${GITHUB_RUN_NUMBER}.zip" "MINI-CarPlay-SafeDrive-Patch"
+          7z a -r "../../MINI-CarPlay-SafeDrive-Patch-win64-v${APP_VER}.zip" "MINI-CarPlay-SafeDrive-Patch"
           cd ../..
           sha256sum MINI-CarPlay-SafeDrive-Patch-win64-*.zip | tee SHA256SUMS-win.txt
 
-      - name: Publish app update (app-pc-v1.0.N)
+      - name: Publish app update (app-pc-v2.0.P-<빌드>)
         if: ${{ github.event_name != 'pull_request' && startsWith(github.ref, 'refs/heads/') }}
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: app-pc-v1.0.${{ github.run_number }}
-          name: 앱 업데이트 · PC v1.0.${{ github.run_number }}
+          tag_name: app-pc-v${{ env.APP_VER }}-${{ github.run_number }}
+          name: 앱 업데이트 · PC v${{ env.APP_VER }}
           make_latest: false
           body: |
-            MINI 카플레이 안심주행 패치 **PC(Windows) 프로그램 v1.0.${{ github.run_number }}**.
+            MINI 카플레이 안심주행 패치 **PC(Windows) 프로그램 v${{ env.APP_VER }}**.
             프로그램을 열면 새 버전 알림이 뜨고 '지금 업데이트'로 바로 바뀝니다(로그인 불필요). 처음 설치는 아래 zip 을 풀어 exe 실행.
           files: |
             MINI-CarPlay-SafeDrive-Patch-win64-*.zip
@@ -95,7 +104,7 @@ jobs:
         shell: bash
         run: |
           gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --paginate --jq '.[] | select(.tag_name | startswith("app-pc-v")) | .tag_name' \
-            | sort -t. -k3 -n -r | tail -n +4 | while read -r t; do
+            | awk -F'[^0-9]+' '{print $NF" "$0}' | sort -k1,1nr | cut -d' ' -f2 | tail -n +4 | while read -r t; do
               echo "삭제: $t"; gh release delete "$t" -R "$GITHUB_REPOSITORY" --yes --cleanup-tag || true
             done
 

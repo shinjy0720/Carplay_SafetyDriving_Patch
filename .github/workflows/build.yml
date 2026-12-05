@@ -10,7 +10,7 @@ on:
 permissions:
   contents: write
 
-# main 에 올릴 때마다 공개 릴리스 app-android-v1.0.<번호> 로 발행 → 앱이 로그인 없이 확인·받아서 스스로 업데이트.
+# main 에 올릴 때마다 공개 릴리스 app-android-v2.0.<패치>-<빌드> 로 발행 → 앱이 로그인 없이 확인·받아서 스스로 업데이트.
 # 고정 서명 키(Secrets)로 서명된 빌드만 올린다(키가 다르면 기존 앱 위에 업데이트 설치가 안 됨). 최신 3개만 남김.
 
 jobs:
@@ -35,27 +35,36 @@ jobs:
           echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
           echo "SIGNING_KEYSTORE_PATH=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
 
+      # 표시 버전 2.0.<패치>: 패치 = 실행 번호 - 39 (2.0.0 부터). 태그 끝엔 실행 번호를 남겨 예전 앱 자동 업데이트 호환.
+      - name: App version
+        shell: bash
+        run: |
+          P=$((GITHUB_RUN_NUMBER - 39)); [ $P -lt 0 ] && P=0
+          echo "APP_VER=2.0.$P" >> "$GITHUB_ENV"
+          echo "앱 버전 2.0.$P (빌드 $GITHUB_RUN_NUMBER)"
+
       - name: Build release APK
         env:
           SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
           SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
           SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+          APP_VERSION_NAME: ${{ env.APP_VER }}
         run: |
           chmod +x gradlew
           ./gradlew --no-daemon :app:assembleRelease
           mkdir -p out
-          cp app/build/outputs/apk/release/app-release.apk "out/CarPlayVoicePatcher-v1.0.${GITHUB_RUN_NUMBER}.apk"
+          cp app/build/outputs/apk/release/app-release.apk "out/CarPlayVoicePatcher-v${APP_VER}.apk"
           sha256sum out/*.apk | tee out/SHA256SUMS.txt
 
-      - name: Publish app update (app-android-v1.0.N)
+      - name: Publish app update (app-android-v2.0.P-<빌드>)
         if: ${{ env.KEYSTORE_B64 != '' && github.event_name != 'pull_request' && startsWith(github.ref, 'refs/heads/') }}
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: app-android-v1.0.${{ github.run_number }}
-          name: 앱 업데이트 · Android v1.0.${{ github.run_number }}
+          tag_name: app-android-v${{ env.APP_VER }}-${{ github.run_number }}
+          name: 앱 업데이트 · Android v${{ env.APP_VER }}
           make_latest: false
           body: |
-            MINI 카플레이 안심주행 패치 **Android 앱 v1.0.${{ github.run_number }}**.
+            MINI 카플레이 안심주행 패치 **Android 앱 v${{ env.APP_VER }}**.
             앱을 열면 새 버전 알림이 뜨고 '지금 업데이트'로 바로 설치됩니다(로그인 불필요). 직접 받으려면 아래 APK.
           files: out/*
 
@@ -66,7 +75,7 @@ jobs:
         shell: bash
         run: |
           gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --paginate --jq '.[] | select(.tag_name | startswith("app-android-v")) | .tag_name' \
-            | sort -t. -k3 -n -r | tail -n +4 | while read -r t; do
+            | awk -F'[^0-9]+' '{print $NF" "$0}' | sort -k1,1nr | cut -d' ' -f2 | tail -n +4 | while read -r t; do
               echo "삭제: $t"; gh release delete "$t" -R "$GITHUB_REPOSITORY" --yes --cleanup-tag || true
             done
 

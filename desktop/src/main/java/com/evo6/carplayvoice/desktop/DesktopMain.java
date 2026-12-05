@@ -664,7 +664,8 @@ public class DesktopMain implements Engine.Ui {
     /** 설치된(jpackage) exe 로 돌 때의 빌드 번호. 개발 실행이면 -1(자동 업데이트 안 함). */
     private static int appBuild() {
         if (System.getProperty("jpackage.app-path") == null) return -1;
-        return AppUpdate.buildOf(System.getProperty("app.version", ""));
+        String b = System.getProperty("app.build");   // 2.0 부터: 빌드 번호를 따로 받음(app.version 은 2.0.P)
+        return AppUpdate.buildOf(b != null ? b : System.getProperty("app.version", ""));
     }
 
     private JPanel updatePanel() {

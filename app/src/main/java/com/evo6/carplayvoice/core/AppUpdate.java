@@ -16,9 +16,9 @@ import java.util.zip.ZipInputStream;
 
 /**
  * 앱 자체 업데이트 (안드로이드·PC 공용). GitHub 공개 릴리스를 로그인 없이 읽는다.
- *  - 안드로이드: app-android-v1.0.N 릴리스의 .apk
- *  - PC:        app-pc-v1.0.N 릴리스의 …win64….zip
- * 버전 비교는 빌드 번호 N(안드로이드 versionCode, PC app.version 의 마지막 숫자).
+ *  - 안드로이드: app-android-v2.0.P-N 릴리스의 .apk (예전 v1.0.N 도 호환)
+ *  - PC:        app-pc-v2.0.P-N 릴리스의 …win64….zip
+ * 버전 비교는 태그 끝의 빌드 번호 N(안드로이드 versionCode, PC app.build).
  * 받은 파일은 GitHub 가 기록한 sha256(없으면 릴리스의 SHA256SUMS*.txt)으로 검증한다.
  */
 public final class AppUpdate {
@@ -36,7 +36,14 @@ public final class AppUpdate {
         Info(String tag, int build, String fileName, String url, String sha256, String sumsUrl) {
             this.tag = tag; this.build = build; this.fileName = fileName; this.url = url; this.sha256 = sha256; this.sumsUrl = sumsUrl;
         }
-        public String version() { return "1.0." + build; }
+        /** 표시 버전: 태그 app-android-v2.0.3-41 → "2.0.3", 예전 app-android-v1.0.38 → "1.0.38". */
+        public String version() {
+            String t = tag == null ? "" : tag;
+            int v = t.lastIndexOf('v');
+            String s = v >= 0 ? t.substring(v + 1) : t;
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile("(\\d+\\.\\d+\\.\\d+)-\\d+").matcher(s);
+            return m.matches() ? m.group(1) : s;
+        }
     }
 
     /**
