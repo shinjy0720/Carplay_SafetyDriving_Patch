@@ -43,6 +43,20 @@ jobs:
             desktop/src/main/java/com/evo6/carplayvoice/desktop/DesktopNet.java \
             desktop/src/main/java/com/evo6/carplayvoice/desktop/DesktopMain.java
 
+      - name: Bundle MaruBuri font (OFL-1.1, Naver)
+        shell: bash
+        run: |
+          mkdir -p build/classes/fonts
+          base="https://cdn.jsdelivr.net/npm/@kfonts/maruburi@0.1.0/src"
+          for w in Regular Bold; do
+            curl -fsSL "$base/MaruBuri-$w.ttf" -o "build/classes/fonts/MaruBuri-$w.ttf"
+          done
+          cat > build/classes/fonts/NOTICE.txt <<'TXT'
+          MaruBuri (마루 부리) — © NAVER Corp. / NAVER Cultural Foundation, AG Typography Institute.
+          License: https://openfontlicense.org/  ·  Source: https://www.npmjs.com/package/@kfonts/maruburi
+          TXT
+          ls -la build/classes/fonts
+
       - name: Package jars
         shell: bash
         run: |

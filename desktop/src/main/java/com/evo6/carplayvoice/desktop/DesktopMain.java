@@ -43,6 +43,7 @@ public class DesktopMain implements Engine.Ui {
     private Engine engine;
     private SshKeys keys;
     private volatile boolean busy;
+    private volatile String lastError;   // 직전 작업 실패 사유(성공이면 null) — 대화형 흐름 제어용
 
     private JFrame frame;
     private JLabel status;
@@ -54,6 +55,16 @@ public class DesktopMain implements Engine.Ui {
     private JPasswordField pass;
     private CardLayout cards;
     private JPanel pageHolder;
+    // 초보용(대화형) / 전문가용(기존 화면) 전환
+    private CardLayout modeLayout;
+    private JPanel modeStack;
+    private boolean chatMode = true;     // 기본은 초보용(대화형)
+    private boolean testMode;            // 실제 차량 없이 연습
+    private JButton tabBeg, tabExp, tabTest;
+    private JPanel chatArea;             // 말풍선이 쌓이는 곳
+    private JScrollPane chatScroll;
+    private JComponent curChoices;       // 현재 선택지(클릭 시 제거)
+    private JLabel[] stepChips;          // 진행 단계 칩
     private final java.util.List<JButton> actions = new java.util.ArrayList<>();
     private final java.util.List<JButton> tabs = new java.util.ArrayList<>();
     private int connMode = DesktopNet.MODE_WIRED;
@@ -63,7 +74,36 @@ public class DesktopMain implements Engine.Ui {
         SwingUtilities.invokeLater(() -> new DesktopMain().build());
     }
 
+    private static String UI_FONT;
+
+    /** 설치 앱과 동일한 글꼴(마루부리)로 맞춘다. 번들 폰트가 없으면 기본 글꼴로 안전하게 동작. */
+    private static void setupFonts() {
+        try { UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName()); } catch (Exception ignored) {}
+        try {
+            GraphicsEnvironment ge = GraphicsEnvironment.getLocalGraphicsEnvironment();
+            String fam = null;
+            for (String res : new String[]{"/fonts/MaruBuri-Regular.ttf", "/fonts/MaruBuri-Bold.ttf"}) {
+                try (java.io.InputStream in = DesktopMain.class.getResourceAsStream(res)) {
+                    if (in == null) continue;
+                    Font f = Font.createFont(Font.TRUETYPE_FONT, in);
+                    ge.registerFont(f);
+                    if (fam == null) fam = f.getFamily();
+                }
+            }
+            UI_FONT = fam;
+        } catch (Exception e) { UI_FONT = null; }
+        if (UI_FONT == null) return;
+        for (Object key : java.util.Collections.list(UIManager.getDefaults().keys())) {
+            Object val = UIManager.get(key);
+            if (val instanceof javax.swing.plaf.FontUIResource) {
+                javax.swing.plaf.FontUIResource fr = (javax.swing.plaf.FontUIResource) val;
+                UIManager.put(key, new javax.swing.plaf.FontUIResource(UI_FONT, fr.getStyle(), fr.getSize()));
+            }
+        }
+    }
+
     private void build() {
+        setupFonts();
         backupDir.mkdirs();
         engine = new Engine(this, backupDir);
         keys = new SshKeys(new File(baseDir, "ssh"));
@@ -76,9 +116,10 @@ public class DesktopMain implements Engine.Ui {
 
         frame.add(header(), BorderLayout.NORTH);
 
-        JPanel center = new JPanel(new BorderLayout());
-        center.setBackground(BG);
-        center.add(tabBar(), BorderLayout.NORTH);
+        // 전문가용: 기존 탭 + 페이지
+        JPanel expertView = new JPanel(new BorderLayout());
+        expertView.setBackground(BG);
+        expertView.add(tabBar(), BorderLayout.NORTH);
         cards = new CardLayout();
         pageHolder = new JPanel(cards);
         pageHolder.setBackground(BG);
@@ -87,8 +128,17 @@ public class DesktopMain implements Engine.Ui {
         pageHolder.add(wrapScroll(pagePatch()), "2");
         pageHolder.add(wrapScroll(pageFinish()), "3");
         pageHolder.add(wrapScroll(pageRestore()), "4");
-        center.add(pageHolder, BorderLayout.CENTER);
-        frame.add(center, BorderLayout.CENTER);
+        expertView.add(pageHolder, BorderLayout.CENTER);
+
+        // 초보용: 대화형 채팅
+        JPanel chatView = buildChatView();
+
+        modeLayout = new CardLayout();
+        modeStack = new JPanel(modeLayout);
+        modeStack.setBackground(BG);
+        modeStack.add(chatView, "chat");
+        modeStack.add(expertView, "expert");
+        frame.add(modeStack, BorderLayout.CENTER);
 
         frame.add(bottom(), BorderLayout.SOUTH);
 
@@ -100,6 +150,7 @@ public class DesktopMain implements Engine.Ui {
         log("MINI 카플레이 안심주행 패치 (PC) v" + appVersion() + " 시작");
         log("백업 폴더: " + backupDir.getAbsolutePath());
         checkAppUpdate(false);
+        setChatMode(true);   // 기본은 초보용(대화형)
     }
 
     // ---------------------------------------------------------------- 공통 UI
@@ -140,6 +191,12 @@ public class DesktopMain implements Engine.Ui {
         titleRow.setAlignmentX(Component.LEFT_ALIGNMENT);
         titleRow.add(label("MINI 카플레이 안심주행 패치", TEXT, 17, true));
         titleRow.add(Box.createHorizontalGlue());
+        tabBeg = modeTab("초보용", true);
+        tabExp = modeTab("전문가용", false);
+        titleRow.add(tabBeg);
+        titleRow.add(Box.createHorizontalStrut(6));
+        titleRow.add(tabExp);
+        titleRow.add(Box.createHorizontalStrut(12));
         JButton hdrUpd = new JButton("업데이트 확인");
         hdrUpd.setFocusPainted(false);
         hdrUpd.setForeground(TEXT);
@@ -640,6 +697,391 @@ public class DesktopMain implements Engine.Ui {
 
     // ---------------------------------------------------------------- 작업 실행 / Engine.Ui
 
+    // ==================== 초보용(대화형) ====================
+
+    private static final String[] STEP_NAMES = {"준비", "연결", "패치", "마무리"};
+
+    private JButton modeTab(String label, boolean chat) {
+        JButton b = new JButton(label);
+        b.setFocusPainted(false);
+        b.setBorder(new EmptyBorder(6, 14, 6, 14));
+        b.setFont(b.getFont().deriveFont(Font.BOLD, 12f));
+        b.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        b.addActionListener(e -> setChatMode(chat));
+        return b;
+    }
+
+    private void styleModeTabs() {
+        if (tabBeg != null) { tabBeg.setBackground(chatMode ? ACCENT : FIELD); tabBeg.setForeground(chatMode ? Color.WHITE : TEXT); }
+        if (tabExp != null) { tabExp.setBackground(chatMode ? FIELD : ACCENT); tabExp.setForeground(chatMode ? TEXT : Color.WHITE); }
+    }
+
+    private void setChatMode(boolean chat) {
+        chatMode = chat;
+        styleModeTabs();
+        if (modeLayout != null) modeLayout.show(modeStack, chat ? "chat" : "expert");
+        if (chat && chatArea != null && chatArea.getComponentCount() == 0) convStart();
+    }
+
+    /** 초보용 채팅 화면: 위 단계 칩 + 아래 말풍선(아래에서부터 쌓임). */
+    private JPanel buildChatView() {
+        JPanel v = new JPanel(new BorderLayout());
+        v.setBackground(BG);
+        v.setBorder(new EmptyBorder(8, 16, 8, 16));
+        // 단계 칩 + 테스트 토글
+        JPanel chips = new JPanel();
+        chips.setLayout(new BoxLayout(chips, BoxLayout.X_AXIS));
+        chips.setBackground(BG);
+        chips.setBorder(new EmptyBorder(0, 0, 8, 0));
+        stepChips = new JLabel[STEP_NAMES.length];
+        for (int i = 0; i < STEP_NAMES.length; i++) {
+            stepChips[i] = label((i + 1) + " " + STEP_NAMES[i], DIM, 13, true);
+            stepChips[i].setBorder(new EmptyBorder(4, 10, 4, 10));
+            chips.add(stepChips[i]);
+            chips.add(Box.createHorizontalStrut(6));
+        }
+        chips.add(Box.createHorizontalGlue());
+        tabTest = new JButton("🧪 테스트");
+        tabTest.setFocusPainted(false);
+        tabTest.setBorder(new EmptyBorder(5, 12, 5, 12));
+        tabTest.setFont(tabTest.getFont().deriveFont(Font.BOLD, 12f));
+        tabTest.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        tabTest.addActionListener(e -> toggleTest());
+        styleTestTab();
+        chips.add(tabTest);
+        v.add(chips, BorderLayout.NORTH);
+        // 채팅 영역(아래 정렬 + 넘치면 스크롤)
+        chatArea = new JPanel();
+        chatArea.setLayout(new BoxLayout(chatArea, BoxLayout.Y_AXIS));
+        chatArea.setOpaque(false);
+        chatArea.setBorder(new EmptyBorder(10, 12, 10, 12));
+        JPanel bottomHold = new JPanel(new BorderLayout());
+        bottomHold.setOpaque(false);
+        bottomHold.add(chatArea, BorderLayout.SOUTH);   // 아래에서부터 쌓임
+        ChatView host2 = new ChatView(bottomHold);
+        chatScroll = new JScrollPane(host2, JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED, JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
+        chatScroll.setBorder(new RoundLine(LINE, 16, 2));
+        chatScroll.getViewport().setBackground(CARD);
+        chatScroll.setBackground(CARD);
+        chatScroll.getVerticalScrollBar().setUnitIncrement(24);
+        v.add(chatScroll, BorderLayout.CENTER);
+        return v;
+    }
+
+    private void styleTestTab() {
+        if (tabTest == null) return;
+        tabTest.setText(testMode ? "테스트 종료" : "🧪 테스트");
+        tabTest.setBackground(testMode ? WARNC : FIELD);
+        tabTest.setForeground(testMode ? new Color(0x0E1420) : TEXT);
+    }
+
+    private void toggleTest() {
+        testMode = !testMode;
+        styleTestTab();
+        log(testMode ? "· 테스트 모드 켜짐 — 실제 차량 연결 없이 연습만 합니다(아무것도 바뀌지 않음)."
+                     : "· 테스트 모드 꺼짐 — 이제부터 실제로 동작합니다.");
+        if (chatMode && chatArea != null && chatArea.getComponentCount() > 0)
+            aiSay(testMode ? "테스트 모드를 켰어요. 실제 차량에 연결하지 않고 끝까지 연습할 수 있어요. 아무것도 실제로 바뀌지 않아요."
+                           : "테스트 모드를 껐어요. 이제부터는 실제로 동작하니 차량 연결을 확인하세요.");
+    }
+
+    private void updateChips(int active) {
+        if (stepChips == null) return;
+        for (int i = 0; i < stepChips.length; i++) {
+            boolean on = i == active, done = i < active;
+            stepChips[i].setForeground(on ? Color.WHITE : done ? OKC : DIM);
+            stepChips[i].setOpaque(on);
+            stepChips[i].setBackground(on ? ACCENT : BG);
+        }
+    }
+
+    // ---- 말풍선 엔진 ----
+
+    private void aiSay(String text) { addBubble(text, true); }
+
+    private void addBubble(String text, boolean ai) {
+        if (chatArea == null) return;
+        JPanel line = new JPanel();
+        line.setLayout(new BoxLayout(line, BoxLayout.X_AXIS));
+        line.setOpaque(false);
+        line.setAlignmentX(Component.LEFT_ALIGNMENT);
+        line.setBorder(new EmptyBorder(4, 0, 4, 0));
+        if (ai) {
+            JLabel av = new JLabel("AI", SwingConstants.CENTER);
+            av.setPreferredSize(new Dimension(26, 26));
+            av.setMaximumSize(new Dimension(26, 26));
+            av.setForeground(Color.WHITE);
+            av.setFont(av.getFont().deriveFont(Font.BOLD, 10f));
+            av.setOpaque(false);
+            av.setBorder(new EmptyBorder(0, 0, 0, 0));
+            JPanel avWrap = new RoundFill(ACCENT, 13);
+            avWrap.setLayout(new BorderLayout());
+            avWrap.add(av, BorderLayout.CENTER);
+            avWrap.setMaximumSize(new Dimension(26, 26));
+            avWrap.setPreferredSize(new Dimension(26, 26));
+            avWrap.setAlignmentY(Component.TOP_ALIGNMENT);
+            line.add(avWrap);
+            line.add(Box.createHorizontalStrut(8));
+        } else {
+            line.add(Box.createHorizontalGlue());
+        }
+        JComponent bubble = bubble(text, ai ? new Color(0x27405F) : ACCENT, ai ? TEXT : Color.WHITE);
+        bubble.setAlignmentY(Component.TOP_ALIGNMENT);
+        line.add(bubble);
+        chatArea.add(line);
+        chatArea.revalidate(); chatArea.repaint();
+        chatScrollToBottom();
+    }
+
+    private JComponent bubble(String text, Color fill, Color fg) {
+        int w = Math.min(430, Math.max(110, 24 + text.length() * 10));   // 글자 수로 폭 추정(HTML 로 줄바꿈 높이 계산)
+        String rgb = String.format("#%06X", fg.getRGB() & 0xFFFFFF);
+        JLabel lb = new JLabel("<html><div style='width:" + w + "px; color:" + rgb + "'>" + escapeHtml(text) + "</div></html>");
+        lb.setForeground(fg);
+        lb.setFont(lb.getFont().deriveFont(13.5f));
+        lb.setBorder(new EmptyBorder(10, 13, 10, 13));
+        RoundFill p = new RoundFill(fill, 14);
+        p.setLayout(new BorderLayout());
+        p.add(lb, BorderLayout.CENTER);
+        p.setMaximumSize(new Dimension(w + 40, Integer.MAX_VALUE));
+        return p;
+    }
+
+    private static String escapeHtml(String s) {
+        return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
+    }
+
+    private static final class Choice { final String label; final Runnable act; Choice(String l, Runnable a){label=l;act=a;} }
+    private Choice ch(String label, Runnable act) { return new Choice(label, act); }
+
+    private void choices(Choice... cs) {
+        if (chatArea == null) return;
+        JPanel box = new JPanel();
+        box.setLayout(new BoxLayout(box, BoxLayout.Y_AXIS));
+        box.setOpaque(false);
+        box.setAlignmentX(Component.LEFT_ALIGNMENT);
+        curChoices = box;
+        final JPanel self = box;
+        for (Choice c : cs) {
+            JPanel line = new JPanel();
+            line.setLayout(new BoxLayout(line, BoxLayout.X_AXIS));
+            line.setOpaque(false);
+            line.setAlignmentX(Component.LEFT_ALIGNMENT);
+            line.setBorder(new EmptyBorder(3, 0, 3, 0));
+            line.add(Box.createHorizontalGlue());
+            JButton b = new JButton(c.label);
+            b.setFocusPainted(false);
+            b.setBackground(ACCENT); b.setForeground(Color.WHITE);
+            b.setFont(b.getFont().deriveFont(Font.BOLD, 13.5f));
+            b.setBorder(new EmptyBorder(10, 16, 10, 16));
+            b.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+            b.addActionListener(e -> {
+                if (curChoices == self) { chatArea.remove(self); curChoices = null; }
+                addBubble(c.label, false);
+                c.act.run();
+            });
+            line.add(b);
+            box.add(line);
+        }
+        box.setMaximumSize(new Dimension(Integer.MAX_VALUE, box.getPreferredSize().height));
+        chatArea.add(box);
+        chatArea.revalidate(); chatArea.repaint();
+        chatScrollToBottom();
+    }
+
+    private void chatScrollToBottom() {
+        if (chatScroll == null) return;
+        SwingUtilities.invokeLater(() -> {
+            chatScroll.revalidate();
+            JScrollBar sb = chatScroll.getVerticalScrollBar();
+            sb.setValue(sb.getMaximum());
+        });
+    }
+
+    /** 작업(runJob/connect)이 끝날 때까지 busy 를 보고 기다렸다가 onDone 실행. */
+    private void convRun(Runnable trigger, Runnable onDone) {
+        lastError = null;
+        trigger.run();
+        Timer t = new Timer(150, null);
+        t.addActionListener(e -> { if (!busy) { t.stop(); onDone.run(); } });
+        t.setInitialDelay(300);
+        t.start();
+    }
+
+    /** 아래에서부터 채우는 뷰(내용이 짧으면 하단 정렬, 길면 스크롤). */
+    private static final class ChatView extends JPanel implements Scrollable {
+        ChatView(Component content) { super(new BorderLayout()); setOpaque(false); add(content, BorderLayout.SOUTH); }
+        public Dimension getPreferredScrollableViewportSize() { return getPreferredSize(); }
+        public int getScrollableUnitIncrement(Rectangle v, int o, int d) { return 24; }
+        public int getScrollableBlockIncrement(Rectangle v, int o, int d) { return o == SwingConstants.VERTICAL ? v.height : v.width; }
+        public boolean getScrollableTracksViewportWidth() { return true; }
+        public boolean getScrollableTracksViewportHeight() {
+            Container p = getParent();
+            return (p instanceof JViewport) && p.getHeight() > getPreferredSize().height;
+        }
+    }
+
+    /** 둥근 단색 배경 패널. */
+    private static final class RoundFill extends JPanel {
+        final Color fill; final int arc;
+        RoundFill(Color fill, int arc) { this.fill = fill; this.arc = arc; setOpaque(false); }
+        @Override protected void paintComponent(Graphics g) {
+            Graphics2D g2 = (Graphics2D) g.create();
+            g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            g2.setColor(fill);
+            g2.fillRoundRect(0, 0, getWidth(), getHeight(), arc * 2, arc * 2);
+            g2.dispose();
+            super.paintComponent(g);
+        }
+    }
+
+    /** 둥근 테두리. */
+    private static final class RoundLine extends javax.swing.border.AbstractBorder {
+        final Color c; final int arc, th;
+        RoundLine(Color c, int arc, int th) { this.c = c; this.arc = arc; this.th = th; }
+        @Override public Insets getBorderInsets(Component cc) { return new Insets(th + 2, th + 2, th + 2, th + 2); }
+        @Override public void paintBorder(Component cc, Graphics g, int x, int y, int w, int h) {
+            Graphics2D g2 = (Graphics2D) g.create();
+            g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            g2.setStroke(new BasicStroke(th));
+            g2.setColor(c);
+            g2.drawRoundRect(x + th, y + th, w - th * 2 - 1, h - th * 2 - 1, arc * 2, arc * 2);
+            g2.dispose();
+        }
+    }
+
+    // ---- 대화 흐름 ----
+
+    private void convStart() {
+        updateChips(0);
+        aiSay("NBT Evo (iDrive 5·6) CarPlay 안심주행 패치예요. 목적지를 넣지 않아도 길안내 음성이 나오게 해드려요. "
+                + "이 작업은 헤드유닛 고장 위험이 있고 책임은 본인에게 있어요. 차는 정차한 채로 시동(ACC)을 켜 주세요. (SSH 는 이미 열려 있어야 해요.) 준비됐나요?");
+        choices(
+                ch("네, 확인했어요", () -> { if (ackRisk != null) ackRisk.setSelected(true); if (ackPark != null) ackPark.setSelected(true); convConnMethod(); }),
+                ch("아니요 (닫기)", () -> { })
+        );
+    }
+
+    private void convConnMethod() {
+        updateChips(1);
+        aiSay("헤드유닛에 어떻게 연결할까요?");
+        choices(
+                ch("유선 (ENET 케이블)", () -> { connMode = DesktopNet.MODE_WIRED; styleModes(); convConnect(); }),
+                ch("무선 (Wi-Fi OBD)", () -> { connMode = DesktopNet.MODE_WIRELESS; styleModes(); convConnect(); })
+        );
+    }
+
+    private void convConnect() {
+        if (testMode) {
+            aiSay("테스트 모드예요. 실제 차량에는 연결하지 않고 연결된 것처럼 진행해요. 잠깐만요…");
+            convRun(() -> runJob("테스트 연결", () -> { Thread.sleep(500); log("· (테스트) 헤드유닛 탐색…"); log("· (테스트) 연결 성공"); }),
+                    () -> { aiSay("연결됐어요 ✓ (테스트)"); convDiagnose(); });
+            return;
+        }
+        if (host != null) host.setText("");
+        aiSay("연결할게요. IP·포트·비밀번호는 자동으로 맞춰요. 잠깐만요…");
+        convRun(() -> connect(true), () -> {
+            if (engine.connected()) { aiSay("연결됐어요 ✓"); convDiagnose(); }
+            else { aiSay("연결이 안 됐어요" + (lastError != null ? " (" + lastError + ")" : "") + ". 어떻게 할까요?");
+                   choices(ch("다시 연결", this::convConnect), ch("연결 방법 다시", this::convConnMethod), ch("닫기", () -> {})); }
+        });
+    }
+
+    private void convDiagnose() {
+        updateChips(2);
+        if (testMode) {
+            aiSay("헤드유닛 상태를 확인할게요… (테스트)");
+            convRun(() -> runJob("테스트 진단", () -> { Thread.sleep(600); log("· (테스트) Connectivity 분석…"); log("· (테스트) 원본 상태 확인"); }),
+                    () -> { aiSay("지금은 원본 상태예요(테스트). 패치하면 목적지 없이도 안내음이 나와요. 패치할까요?");
+                            choices(ch("패치할게요", this::convPatch), ch("취소", () -> {})); });
+            return;
+        }
+        aiSay("헤드유닛 상태를 확인할게요…");
+        convRun(() -> runJob("진단", () -> engine.diagnose()), this::convAfterDiagnose);
+    }
+
+    private void convAfterDiagnose() {
+        if (lastError != null) {
+            aiSay("상태를 확인하지 못했어요: " + lastError + ". 다시 해볼까요?");
+            choices(ch("다시 확인", this::convDiagnose), ch("연결 다시", this::convConnMethod), ch("닫기", () -> {}));
+            return;
+        }
+        Patch.Analysis a = engine.lastDiagnosis();
+        Patch.State st = a != null ? a.state : null;
+        if (st == Patch.State.ORIGINAL) {
+            aiSay("원본 상태예요. 패치하면 목적지 없이도 안내음이 나와요. 패치할까요? (원본은 자동 백업돼서 언제든 되돌릴 수 있어요.)");
+            choices(ch("패치할게요", this::convPatch), ch("취소", () -> {}));
+        } else if (st == Patch.State.PATCHED) {
+            aiSay("이미 패치돼 있어요. 안내음이 안 나오면 재부팅만 하면 돼요. 어떻게 할까요?");
+            choices(ch("재부팅", this::convReboot), ch("원래대로 복원", this::convRestore), ch("닫기", () -> {}));
+        } else if (st == Patch.State.WRONG_PATCH) {
+            aiSay("이전 버전이 잘못 패치한 파일이에요(안내음이 안 나오는 원인). 먼저 원래대로 복원한 뒤 다시 패치하는 게 좋아요.");
+            choices(ch("복원하기", this::convRestore), ch("닫기", () -> {}));
+        } else {
+            aiSay("이 헤드유닛 펌웨어는 아직 지원하지 않거나 상태를 확정할 수 없어요. 무리하게 건드리지 않을게요.");
+            choices(ch("다시 확인", this::convDiagnose), ch("닫기", () -> {}));
+        }
+    }
+
+    private void convPatch() {
+        if (testMode) {
+            aiSay("패치할게요. (테스트라 실제로는 아무것도 바뀌지 않아요)");
+            convRun(() -> runJob("테스트 패치", () -> { String[] s = {"· (테스트) 백업…","· (테스트) NOP 적용…","· (테스트) 교체…","· (테스트) 확인…"};
+                        for (String x : s) { Thread.sleep(500); log(x); } log("✓ (테스트) 패치 완료"); }),
+                    () -> { aiSay("패치가 끝났어요! ✓ (테스트) 재부팅하면 적용돼요."); convDone(); });
+            return;
+        }
+        aiSay("패치를 시작할게요. 오른쪽 아래 로그를 봐 주세요…");
+        convRun(() -> runJob("패치", () -> engine.patch(usbBackup != null && usbBackup.isSelected())), () -> {
+            if (lastError == null) { aiSay("패치가 끝났어요! ✓ 재부팅하면 적용돼요."); convDone(); }
+            else { aiSay("패치 중 멈췄어요: " + lastError); choices(ch("다시 시도", this::convDiagnose), ch("닫기", () -> {})); }
+        });
+    }
+
+    private void convDone() {
+        updateChips(3);
+        choices(ch("완료(재부팅)", this::convReboot), ch("복구(문제시)", this::convRestore), ch("프로그램 종료", this::quitApp));
+    }
+
+    private void convReboot() {
+        if (testMode) {
+            aiSay("헤드유닛을 재부팅할게요… (테스트)");
+            convRun(() -> runJob("테스트 재부팅", () -> { Thread.sleep(700); log("· (테스트) 앱 리셋 신호 전송"); }),
+                    () -> { aiSay("재부팅을 보냈어요(테스트). 화면이 꺼졌다 돌아오면 끝이에요."); choices(ch("처음으로", this::convReset), ch("프로그램 종료", this::quitApp)); });
+            return;
+        }
+        aiSay("헤드유닛을 재부팅할게요…");
+        convRun(() -> runJob("재부팅", () -> engine.rebootViaSsh(engine.patchStarted)), () -> {
+            aiSay(lastError == null ? "재부팅을 보냈어요. 화면이 꺼졌다 돌아오면 끝이에요." : "재부팅에 문제가 있었어요: " + lastError);
+            choices(ch("처음으로", this::convReset), ch("프로그램 종료", this::quitApp));
+        });
+    }
+
+    private void convRestore() {
+        if (testMode) {
+            aiSay("원래대로 되돌릴게요… (테스트)");
+            convRun(() -> runJob("테스트 복원", () -> { Thread.sleep(700); log("· (테스트) 원본(.orig) 복원"); }),
+                    () -> { aiSay("원본으로 되돌렸어요 ✓ (테스트)"); choices(ch("재부팅", this::convReboot), ch("처음으로", this::convReset)); });
+            return;
+        }
+        aiSay("차량 안에 보관된 원본(.orig)으로 되돌릴게요…");
+        convRun(() -> runJob("복원", () -> engine.restoreFromOrig()), () -> {
+            aiSay(lastError == null ? "원본으로 되돌렸어요 ✓ 재부팅하면 반영돼요." : "복원 중 문제가 있었어요: " + lastError);
+            choices(ch("재부팅", this::convReboot), ch("처음으로", this::convReset));
+        });
+    }
+
+    private void convReset() {
+        if (chatArea != null) chatArea.removeAll();
+        curChoices = null;
+        convStart();
+    }
+
+    private void quitApp() {
+        int r = JOptionPane.showConfirmDialog(frame, "프로그램을 종료할까요?", "종료", JOptionPane.YES_NO_OPTION);
+        if (r == JOptionPane.YES_OPTION) System.exit(0);
+    }
+
     private boolean acked() {
         if (!ackRisk.isSelected() || !ackPark.isSelected()) { showPage(0); toast("'1 연결'의 시작 전 확인 항목을 체크해 주세요."); return false; }
         return true;
@@ -649,13 +1091,14 @@ public class DesktopMain implements Engine.Ui {
 
     private void runJob(String name, Job job) {
         if (busy) { toast("다른 작업이 진행 중입니다."); return; }
-        busy = true;
+        busy = true; lastError = null;
         SwingUtilities.invokeLater(() -> setActionsEnabled(false));
         worker.execute(() -> {
             String fail = null;
             try { job.run(); }
             catch (Engine.Abort e) { fail = e.getMessage(); }
             catch (Throwable e) { fail = "오류: " + e.getClass().getSimpleName() + ": " + e.getMessage(); }
+            lastError = fail;
             final String f = fail;
             final boolean dc = !engine.connected();
             SwingUtilities.invokeLater(() -> {
