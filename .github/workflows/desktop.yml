@@ -72,13 +72,12 @@ jobs:
             -C build/classes .
           cp build/libs/jsch-0.2.16.jar build/input/
 
-      # 표시 버전 2.0.<패치>: 패치 = 실행 번호 - 22 (2.0.0 부터). 태그 끝엔 실행 번호를 남겨 예전 프로그램 자동 업데이트 호환.
+      # 표시 버전은 3.0.0 고정. 자동 업데이트는 태그 끝 실행 번호(-N)로 판단하므로 N 이 올라가면 기존 설치본도 계속 업데이트됨.
       - name: App version
         shell: bash
         run: |
-          P=$((GITHUB_RUN_NUMBER - 22)); [ $P -lt 0 ] && P=0
-          echo "APP_VER=2.0.$P" >> "$GITHUB_ENV"
-          echo "앱 버전 2.0.$P (빌드 $GITHUB_RUN_NUMBER)"
+          echo "APP_VER=3.0.0" >> "$GITHUB_ENV"
+          echo "앱 버전 3.0.0 (빌드 $GITHUB_RUN_NUMBER)"
 
       - name: jpackage (app-image, no installer -> WiX 불필요)
         shell: bash
