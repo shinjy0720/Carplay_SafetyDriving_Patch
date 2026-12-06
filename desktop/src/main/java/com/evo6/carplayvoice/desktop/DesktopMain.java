@@ -110,7 +110,7 @@ public class DesktopMain implements Engine.Ui {
 
         frame = new JFrame("MINI 카플레이 안심주행 패치");
         frame.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
-        frame.setMinimumSize(new Dimension(700, 520));
+        frame.setMinimumSize(new Dimension(1000, 640));
         frame.getContentPane().setBackground(BG);
         frame.setLayout(new BorderLayout());
 
@@ -138,9 +138,14 @@ public class DesktopMain implements Engine.Ui {
         modeStack.setBackground(BG);
         modeStack.add(chatView, "chat");
         modeStack.add(expertView, "expert");
-        frame.add(modeStack, BorderLayout.CENTER);
 
-        frame.add(bottom(), BorderLayout.SOUTH);
+        // 설치 앱처럼: 가운데 내용 + 오른쪽 로그
+        JPanel content = new JPanel(new BorderLayout(12, 0));
+        content.setBackground(BG);
+        content.setBorder(new EmptyBorder(0, 12, 10, 12));
+        content.add(modeStack, BorderLayout.CENTER);
+        content.add(bottom(), BorderLayout.EAST);
+        frame.add(content, BorderLayout.CENTER);
 
         loadPrefs();
         showPage(0);
@@ -172,10 +177,9 @@ public class DesktopMain implements Engine.Ui {
     private void sizeToFit() {
         frame.pack();
         Rectangle max = GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds();
-        Dimension d = frame.getSize();
-        int w = Math.min(Math.max(d.width, CONTENT_W + 24), max.width);
-        int h = Math.min(d.height + 2, max.height);
-        frame.setSize(w, h);
+        int w = Math.min(1160, max.width - 40);
+        int h = Math.min(760, max.height - 40);
+        frame.setSize(Math.max(w, 1000), Math.max(h, 640));
         frame.setLocationRelativeTo(null);
     }
 
@@ -197,12 +201,8 @@ public class DesktopMain implements Engine.Ui {
         titleRow.add(Box.createHorizontalStrut(6));
         titleRow.add(tabExp);
         titleRow.add(Box.createHorizontalStrut(12));
-        JButton hdrUpd = new JButton("업데이트 확인");
-        hdrUpd.setFocusPainted(false);
-        hdrUpd.setForeground(TEXT);
-        hdrUpd.setBackground(FIELD);
-        hdrUpd.setBorder(new EmptyBorder(6, 12, 6, 12));
-        hdrUpd.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        JButton hdrUpd = pill("업데이트 확인", FIELD, 12f);
+        hdrUpd.setBorder(new EmptyBorder(7, 14, 7, 14));
         hdrUpd.addActionListener(e -> { log("앱 업데이트 확인 중…"); checkAppUpdate(true); });
         titleRow.add(hdrUpd);
         titleRow.setMaximumSize(new Dimension(Integer.MAX_VALUE, 44));
@@ -236,16 +236,17 @@ public class DesktopMain implements Engine.Ui {
         return row;
     }
 
+    /** 우측 세로 로그 패널(설치 앱처럼 화면 오른쪽). */
     private JPanel bottom() {
-        JPanel b = new JPanel(new BorderLayout());
+        JPanel b = new JPanel(new BorderLayout(0, 6));
         b.setBackground(BG);
-        b.setBorder(new EmptyBorder(6, 16, 8, 16));
+        b.setPreferredSize(new Dimension(340, 100));
+        b.setMinimumSize(new Dimension(300, 100));
         JPanel top = new JPanel(new BorderLayout());
         top.setBackground(BG);
-        progLabel = label("대기", DIM, 12, false);
-        top.add(progLabel, BorderLayout.WEST);
-        JButton copy = new JButton("로그 복사");
-        styleBtn(copy, false, false);
+        top.add(label("실시간 로그", TEXT, 14, true), BorderLayout.WEST);
+        JButton copy = pill("로그 복사", FIELD, 12f);
+        copy.setBorder(new EmptyBorder(6, 12, 6, 12));
         copy.addActionListener(e -> {
             Toolkit.getDefaultToolkit().getSystemClipboard()
                     .setContents(new java.awt.datatransfer.StringSelection(logArea.getText()), null);
@@ -253,26 +254,33 @@ public class DesktopMain implements Engine.Ui {
         });
         top.add(copy, BorderLayout.EAST);
         b.add(top, BorderLayout.NORTH);
-        progBar = new JProgressBar(0, 1000);
-        progBar.setForeground(ACCENT);
-        progBar.setBackground(FIELD);
-        b.add(progBar, BorderLayout.CENTER);
         logArea = new JTextArea(10, 20);
         logArea.setEditable(false);
+        logArea.setLineWrap(true);
         logArea.setBackground(new Color(0x0A0F18));
         logArea.setForeground(TEXT);
         logArea.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 12));
+        logArea.setMargin(new Insets(8, 8, 8, 8));
         JScrollPane sp = new JScrollPane(logArea);
-        sp.setPreferredSize(new Dimension(100, 76));
-        sp.setBorder(BorderFactory.createLineBorder(LINE));
-        b.add(sp, BorderLayout.SOUTH);
+        sp.setBorder(new RoundLine(LINE, 14, 2));
+        sp.getViewport().setBackground(new Color(0x0A0F18));
+        b.add(sp, BorderLayout.CENTER);
+        JPanel south = new JPanel(new BorderLayout(0, 4));
+        south.setBackground(BG);
+        progLabel = label("대기", DIM, 12, false);
+        south.add(progLabel, BorderLayout.NORTH);
+        progBar = new JProgressBar(0, 1000);
+        progBar.setForeground(ACCENT);
+        progBar.setBackground(FIELD);
+        south.add(progBar, BorderLayout.SOUTH);
+        b.add(south, BorderLayout.SOUTH);
         return b;
     }
 
     private JLabel label(String s, Color c, int size, boolean bold) {
         JLabel l = new JLabel("<html>" + s.replace("\n", "<br>") + "</html>");
         l.setForeground(c);
-        l.setFont(new Font("Dialog", bold ? Font.BOLD : Font.PLAIN, size));
+        l.setFont(new Font(UI_FONT != null ? UI_FONT : "Dialog", bold ? Font.BOLD : Font.PLAIN, size));
         l.setAlignmentX(Component.LEFT_ALIGNMENT);
         return l;
     }
@@ -701,19 +709,53 @@ public class DesktopMain implements Engine.Ui {
 
     private static final String[] STEP_NAMES = {"준비", "연결", "패치", "마무리"};
 
-    private JButton modeTab(String label, boolean chat) {
-        JButton b = new JButton(label);
-        b.setFocusPainted(false);
-        b.setBorder(new EmptyBorder(6, 14, 6, 14));
-        b.setFont(b.getFont().deriveFont(Font.BOLD, 12f));
+    private static boolean isDark(Color c) { return (0.299 * c.getRed() + 0.587 * c.getGreen() + 0.114 * c.getBlue()) < 140; }
+    private static Color brighten(Color c) { return new Color(Math.min(255, c.getRed() + 24), Math.min(255, c.getGreen() + 24), Math.min(255, c.getBlue() + 24)); }
+
+    /** 룩앤필이 색을 무시해도 보이도록 배경·글자를 직접 그리는 둥근 버튼. fillRef[0] 로 색을 동적으로 바꿀 수 있다. */
+    private JButton pill(String text, Color fill, float fontSize) {
+        final Color[] ref = { fill };
+        JButton b = new JButton(text) {
+            @Override protected void paintComponent(Graphics g) {
+                Graphics2D g2 = (Graphics2D) g.create();
+                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+                Color f = ref[0];
+                if (getModel().isPressed()) f = f.darker();
+                else if (getModel().isRollover()) f = brighten(f);
+                int w = getWidth(), h = getHeight();
+                g2.setColor(f);
+                g2.fillRoundRect(0, 0, w, h, 16, 16);
+                g2.setColor(isDark(f) ? Color.WHITE : new Color(0x08121F));
+                g2.setFont(getFont());
+                FontMetrics fm = g2.getFontMetrics();
+                g2.drawString(getText(), (w - fm.stringWidth(getText())) / 2, (h - fm.getHeight()) / 2 + fm.getAscent());
+                g2.dispose();
+            }
+        };
+        b.putClientProperty("fillRef", ref);
+        b.setContentAreaFilled(false); b.setBorderPainted(false); b.setFocusPainted(false); b.setOpaque(false);
+        b.setFont((UI_FONT != null ? new Font(UI_FONT, Font.BOLD, 12) : b.getFont()).deriveFont(Font.BOLD, fontSize));
         b.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        return b;
+    }
+
+    @SuppressWarnings("unchecked")
+    private void pillColor(JButton b, Color fill) {
+        Object r = b.getClientProperty("fillRef");
+        if (r instanceof Color[]) { ((Color[]) r)[0] = fill; b.repaint(); }
+    }
+
+    private JButton modeTab(String label, boolean chat) {
+        JButton b = pill(label, FIELD, 12f);
+        b.setBorder(new EmptyBorder(7, 16, 7, 16));
         b.addActionListener(e -> setChatMode(chat));
         return b;
     }
 
     private void styleModeTabs() {
-        if (tabBeg != null) { tabBeg.setBackground(chatMode ? ACCENT : FIELD); tabBeg.setForeground(chatMode ? Color.WHITE : TEXT); }
-        if (tabExp != null) { tabExp.setBackground(chatMode ? FIELD : ACCENT); tabExp.setForeground(chatMode ? TEXT : Color.WHITE); }
+        if (tabBeg != null) pillColor(tabBeg, chatMode ? ACCENT : FIELD);
+        if (tabExp != null) pillColor(tabExp, chatMode ? FIELD : ACCENT);
     }
 
     private void setChatMode(boolean chat) {
@@ -741,11 +783,8 @@ public class DesktopMain implements Engine.Ui {
             chips.add(Box.createHorizontalStrut(6));
         }
         chips.add(Box.createHorizontalGlue());
-        tabTest = new JButton("🧪 테스트");
-        tabTest.setFocusPainted(false);
-        tabTest.setBorder(new EmptyBorder(5, 12, 5, 12));
-        tabTest.setFont(tabTest.getFont().deriveFont(Font.BOLD, 12f));
-        tabTest.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        tabTest = pill("🧪 테스트", FIELD, 12f);
+        tabTest.setBorder(new EmptyBorder(6, 14, 6, 14));
         tabTest.addActionListener(e -> toggleTest());
         styleTestTab();
         chips.add(tabTest);
@@ -771,8 +810,7 @@ public class DesktopMain implements Engine.Ui {
     private void styleTestTab() {
         if (tabTest == null) return;
         tabTest.setText(testMode ? "테스트 종료" : "🧪 테스트");
-        tabTest.setBackground(testMode ? WARNC : FIELD);
-        tabTest.setForeground(testMode ? new Color(0x0E1420) : TEXT);
+        pillColor(tabTest, testMode ? WARNC : FIELD);
     }
 
     private void toggleTest() {
@@ -869,12 +907,8 @@ public class DesktopMain implements Engine.Ui {
             line.setAlignmentX(Component.LEFT_ALIGNMENT);
             line.setBorder(new EmptyBorder(3, 0, 3, 0));
             line.add(Box.createHorizontalGlue());
-            JButton b = new JButton(c.label);
-            b.setFocusPainted(false);
-            b.setBackground(ACCENT); b.setForeground(Color.WHITE);
-            b.setFont(b.getFont().deriveFont(Font.BOLD, 13.5f));
-            b.setBorder(new EmptyBorder(10, 16, 10, 16));
-            b.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+            JButton b = pill(c.label, ACCENT, 13.5f);
+            b.setBorder(new EmptyBorder(11, 18, 11, 18));
             b.addActionListener(e -> {
                 if (curChoices == self) { chatArea.remove(self); curChoices = null; }
                 addBubble(c.label, false);
