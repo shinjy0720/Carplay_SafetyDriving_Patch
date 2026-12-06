@@ -133,7 +133,23 @@ public class DesktopMain implements Engine.Ui {
         h.setLayout(new BoxLayout(h, BoxLayout.Y_AXIS));
         h.setBackground(BG);
         h.setBorder(new EmptyBorder(10, 16, 6, 16));
-        h.add(label("MINI 카플레이 안심주행 패치", TEXT, 17, true));
+        // 제목 줄: 왼쪽 제목, 오른쪽 '업데이트 확인' 버튼
+        JPanel titleRow = new JPanel();
+        titleRow.setLayout(new BoxLayout(titleRow, BoxLayout.X_AXIS));
+        titleRow.setBackground(BG);
+        titleRow.setAlignmentX(Component.LEFT_ALIGNMENT);
+        titleRow.add(label("MINI 카플레이 안심주행 패치", TEXT, 17, true));
+        titleRow.add(Box.createHorizontalGlue());
+        JButton hdrUpd = new JButton("업데이트 확인");
+        hdrUpd.setFocusPainted(false);
+        hdrUpd.setForeground(TEXT);
+        hdrUpd.setBackground(FIELD);
+        hdrUpd.setBorder(new EmptyBorder(6, 12, 6, 12));
+        hdrUpd.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        hdrUpd.addActionListener(e -> { log("앱 업데이트 확인 중…"); checkAppUpdate(true); });
+        titleRow.add(hdrUpd);
+        titleRow.setMaximumSize(new Dimension(Integer.MAX_VALUE, 44));
+        h.add(titleRow);
         h.add(label("NBT EVO ID6  ·  Made by 'I Love Mini' Musthav", DIM, 11, false));
         status = label("연결 안 됨", Color.WHITE, 15, true);
         status.setOpaque(true);

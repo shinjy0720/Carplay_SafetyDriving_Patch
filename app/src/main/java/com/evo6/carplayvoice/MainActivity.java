@@ -151,6 +151,12 @@ public class MainActivity extends Activity implements Engine.Ui {
         LinearLayout header = new LinearLayout(this);
         header.setOrientation(LinearLayout.VERTICAL);
         header.setPadding(dp(16), dp(14), dp(16), dp(8));
+        // 제목 줄: 왼쪽 제목/부제/크레딧, 오른쪽 '업데이트 확인' 버튼
+        LinearLayout titleRow = new LinearLayout(this);
+        titleRow.setOrientation(LinearLayout.HORIZONTAL);
+        titleRow.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout titleCol = new LinearLayout(this);
+        titleCol.setOrientation(LinearLayout.VERTICAL);
         TextView title = new TextView(this);
         title.setText("MINI 카플레이 안심주행 패치");
         title.setTextColor(TEXT); title.setTextSize(18); title.setTypeface(Typeface.DEFAULT_BOLD);
@@ -160,7 +166,18 @@ public class MainActivity extends Activity implements Engine.Ui {
         TextView credit = new TextView(this);
         credit.setText("Made by 'I Love Mini' Musthav");
         credit.setTextColor(DIM); credit.setTextSize(11);
-        header.addView(title); header.addView(sub); header.addView(credit);
+        titleCol.addView(title); titleCol.addView(sub); titleCol.addView(credit);
+        titleRow.addView(titleCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        Button hdrUpd = new Button(this);
+        hdrUpd.setText("업데이트 확인"); hdrUpd.setAllCaps(false);
+        hdrUpd.setTextSize(12); hdrUpd.setTypeface(Typeface.DEFAULT_BOLD);
+        hdrUpd.setStateListAnimator(null);
+        hdrUpd.setTextColor(TEXT); hdrUpd.setBackground(round(FIELD, LINE, 10));
+        hdrUpd.setMinWidth(0); hdrUpd.setMinimumWidth(0); hdrUpd.setMinHeight(0); hdrUpd.setMinimumHeight(0);
+        hdrUpd.setPadding(dp(12), dp(8), dp(12), dp(8));
+        hdrUpd.setOnClickListener(v -> { log("앱 업데이트 확인 중…"); checkAppUpdate(true); });
+        titleRow.addView(hdrUpd);
+        header.addView(titleRow);
         root.addView(header);
 
         // 새 앱 버전 알림 (있을 때만 보임)
