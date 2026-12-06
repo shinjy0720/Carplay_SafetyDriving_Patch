@@ -666,10 +666,10 @@ public class MainActivity extends Activity implements Engine.Ui {
                 // 어댑터 인터페이스로 라우팅된다. (설치 앱도 같은 방식으로 유선이 동작한다.)
                 wiredFallback = NetTools.wiredLinkLocalIps();
                 if (!wiredFallback.isEmpty())
-                    log("이더넷 Network 객체는 없지만 169.254 인터페이스 감지(" + String.join(", ", wiredFallback)
-                            + ") — 직접 라우팅으로 진행합니다.");
+                    log("이더넷 Network 객체는 없지만 유선 어댑터 주소 감지(" + String.join(", ", wiredFallback)
+                            + ") — 그 대역을 직접 라우팅으로 검색합니다.");
                 else
-                    log("이더넷이 TRANSPORT_ETHERNET 으로 안 떠서 직접 라우팅으로 시도합니다. 안 되면 '휴대폰 기본 네트워크'로 IP 169.254.199.99 직접 입력하거나 어댑터·케이블·시동(ACC)을 확인하세요.");
+                    log("이더넷이 TRANSPORT_ETHERNET 으로 안 떠서 직접 라우팅으로 시도합니다. 안 되면 '휴대폰 기본 네트워크'로 IP(예: 169.254.199.99 또는 바바리안이 쓰는 192.168.x 주소)를 직접 입력하거나, '추가 검색 대역'에 그 대역을 넣고, 어댑터·케이블·시동(ACC)을 확인하세요.");
             }
             if (m == NetTools.MODE_WIFI && n == null)
                 throw new Engine.Abort("Wi-Fi 네트워크를 찾지 못했습니다. 휴대폰을 Wi-Fi OBD 어댑터의 Wi-Fi에 먼저 연결해 주세요.");

@@ -74,7 +74,9 @@ final class NetTools {
                     java.net.InetAddress a = ia.getAddress();
                     if (a instanceof Inet4Address) {
                         String ip = a.getHostAddress();
-                        if (ip != null && ip.startsWith("169.254.") && !r.contains(ip)) r.add(ip);
+                        // 링크로컬(169.254)뿐 아니라 어댑터가 차 게이트웨이에서 받은 실주소(192.168.x/10.x/172.x)도 수집.
+                        // 일부 차는 ENET 이 169.254 가 아니라 192.168.x DHCP 를 줘서, 그 대역을 스캔해야 HU 를 찾는다.
+                        if (ip != null && !r.contains(ip)) r.add(ip);
                     }
                 }
             }
