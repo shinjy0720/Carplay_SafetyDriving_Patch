@@ -68,7 +68,7 @@ public class DesktopMain implements Engine.Ui {
     private final java.util.List<JButton> actions = new java.util.ArrayList<>();
     private final java.util.List<JButton> tabs = new java.util.ArrayList<>();
     private int connMode = DesktopNet.MODE_WIRED;
-    private final java.util.List<JToggleButton> modeBtns = new java.util.ArrayList<>();
+    private final java.util.List<JButton> modeBtns = new java.util.ArrayList<>();
 
     public static void main(String[] args) {
         SwingUtilities.invokeLater(() -> new DesktopMain().build());
@@ -208,12 +208,23 @@ public class DesktopMain implements Engine.Ui {
         titleRow.setMaximumSize(new Dimension(Integer.MAX_VALUE, 44));
         h.add(titleRow);
         h.add(label("NBT EVO ID6  ·  Made by 'I Love Mini' Musthav", DIM, 11, false));
-        status = label("연결 안 됨", Color.WHITE, 15, true);
-        status.setOpaque(true);
-        status.setHorizontalAlignment(SwingConstants.CENTER);
-        status.setBorder(new EmptyBorder(8, 12, 8, 12));
+        status = new JLabel("연결 안 됨", SwingConstants.CENTER) {
+            @Override protected void paintComponent(Graphics g) {
+                Graphics2D g2 = (Graphics2D) g.create();
+                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                g2.setColor(getBackground());
+                g2.fillRoundRect(0, 0, getWidth(), getHeight(), 18, 18);
+                g2.dispose();
+                super.paintComponent(g);
+            }
+        };
+        status.setForeground(Color.WHITE);
+        status.setFont(uiFont(Font.BOLD, 15));
+        status.setOpaque(false);
+        status.setBackground(BADC);
+        status.setBorder(new EmptyBorder(9, 12, 9, 12));
         status.setAlignmentX(Component.LEFT_ALIGNMENT);
-        status.setMaximumSize(new Dimension(Integer.MAX_VALUE, 38));
+        status.setMaximumSize(new Dimension(Integer.MAX_VALUE, 40));
         h.add(Box.createVerticalStrut(6));
         h.add(status);
         h.add(updatePanel());   // 새 앱 버전이 있을 때만 보임
@@ -226,9 +237,8 @@ public class DesktopMain implements Engine.Ui {
         String[] names = {"1 연결", "2 진단", "3 패치", "4 마무리", "↺ 복원·도구"};
         for (int i = 0; i < names.length; i++) {
             final int idx = i;
-            JButton t = new JButton(names[i]);
-            t.setFocusPainted(false);
-            t.setBorder(new EmptyBorder(8, 16, 8, 16));
+            JButton t = pill(names[i], CARD, 13f);
+            t.setBorder(new EmptyBorder(9, 16, 9, 16));
             t.addActionListener(e -> showPage(idx));
             tabs.add(t);
             row.add(t);
@@ -286,11 +296,18 @@ public class DesktopMain implements Engine.Ui {
     }
 
     private JPanel card(JPanel box, String title) {
-        JPanel c = new JPanel();
+        JPanel c = new JPanel() {
+            @Override protected void paintComponent(Graphics g) {
+                Graphics2D g2 = (Graphics2D) g.create();
+                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                g2.setColor(CARD); g2.fillRoundRect(0, 0, getWidth(), getHeight(), 18, 18);
+                g2.setColor(LINE); g2.drawRoundRect(0, 0, getWidth() - 1, getHeight() - 1, 18, 18);
+                g2.dispose();
+            }
+        };
         c.setLayout(new BoxLayout(c, BoxLayout.Y_AXIS));
-        c.setBackground(CARD);
-        c.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createLineBorder(LINE), new EmptyBorder(12, 16, 12, 16)));
+        c.setOpaque(false);
+        c.setBorder(new EmptyBorder(12, 16, 12, 16));
         c.setAlignmentX(Component.LEFT_ALIGNMENT);
         c.setMaximumSize(new Dimension(Integer.MAX_VALUE, Integer.MAX_VALUE));
         if (title != null) { c.add(label(title, TEXT, 16, true)); c.add(Box.createVerticalStrut(4)); }
@@ -314,13 +331,30 @@ public class DesktopMain implements Engine.Ui {
         c.add(Box.createVerticalStrut(4));
     }
 
+    private static void roundFieldPaint(JComponent c, Graphics g) {
+        Graphics2D g2 = (Graphics2D) g.create();
+        g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+        g2.setColor(c.getBackground()); g2.fillRoundRect(0, 0, c.getWidth(), c.getHeight(), 12, 12);
+        g2.setColor(LINE); g2.drawRoundRect(0, 0, c.getWidth() - 1, c.getHeight() - 1, 12, 12);
+        g2.dispose();
+    }
+
+    private JTextField mkField(boolean password) {
+        JTextField f = password
+                ? new JPasswordField() { @Override protected void paintComponent(Graphics g) { roundFieldPaint(this, g); super.paintComponent(g); } }
+                : new JTextField()     { @Override protected void paintComponent(Graphics g) { roundFieldPaint(this, g); super.paintComponent(g); } };
+        f.setOpaque(false);
+        f.setBackground(FIELD); f.setForeground(TEXT); f.setCaretColor(TEXT);
+        f.setFont(uiFont(Font.PLAIN, 13));
+        f.setBorder(new EmptyBorder(8, 12, 8, 12));
+        f.setMaximumSize(new Dimension(Integer.MAX_VALUE, 38));
+        f.setAlignmentX(Component.LEFT_ALIGNMENT);
+        return f;
+    }
+
     private JTextField fieldRow(JPanel c, String hint, boolean password) {
         c.add(label(hint, DIM, 12, false));
-        JTextField f = password ? new JPasswordField() : new JTextField();
-        f.setBackground(FIELD); f.setForeground(TEXT); f.setCaretColor(TEXT);
-        f.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createLineBorder(LINE), new EmptyBorder(6, 10, 6, 10)));
-        f.setMaximumSize(new Dimension(Integer.MAX_VALUE, 34));
-        f.setAlignmentX(Component.LEFT_ALIGNMENT);
+        JTextField f = mkField(password);
         c.add(f);
         c.add(Box.createVerticalStrut(6));
         return f;
@@ -343,10 +377,7 @@ public class DesktopMain implements Engine.Ui {
         col.setLayout(new BoxLayout(col, BoxLayout.Y_AXIS));
         col.setBackground(CARD);
         col.add(label(hint, DIM, 12, false));
-        JTextField f = new JTextField();
-        f.setBackground(FIELD); f.setForeground(TEXT); f.setCaretColor(TEXT);
-        f.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createLineBorder(LINE), new EmptyBorder(6, 10, 6, 10)));
-        f.setMaximumSize(new Dimension(Integer.MAX_VALUE, 34));
+        JTextField f = mkField(false);
         col.add(f);
         row.add(col);
         return f;
@@ -360,10 +391,10 @@ public class DesktopMain implements Engine.Ui {
     }
 
     private JButton btn(JPanel c, String label, boolean primary, boolean danger, Runnable onClick) {
-        JButton b = new JButton(label);
-        styleBtn(b, primary, danger);
+        JButton b = pill(label, danger ? BADC : primary ? ACCENT : FIELD, 14f);
+        b.setBorder(new EmptyBorder(11, 14, 11, 14));
         b.setAlignmentX(Component.LEFT_ALIGNMENT);
-        b.setMaximumSize(new Dimension(Integer.MAX_VALUE, 42));
+        b.setMaximumSize(new Dimension(Integer.MAX_VALUE, 44));
         b.addActionListener(e -> onClick.run());
         c.add(b);
         c.add(Box.createVerticalStrut(8));
@@ -382,8 +413,8 @@ public class DesktopMain implements Engine.Ui {
     }
 
     private JButton rowBtn(JPanel row, String label, Runnable onClick) {
-        JButton b = new JButton(label);
-        styleBtn(b, false, false);
+        JButton b = pill(label, FIELD, 13.5f);
+        b.setBorder(new EmptyBorder(10, 12, 10, 12));
         b.addActionListener(e -> onClick.run());
         row.add(b);
         actions.add(b);
@@ -405,15 +436,13 @@ public class DesktopMain implements Engine.Ui {
         row.setBackground(CARD);
         row.setAlignmentX(Component.LEFT_ALIGNMENT);
         row.setMaximumSize(new Dimension(Integer.MAX_VALUE, 44));
-        ButtonGroup g = new ButtonGroup();
         String[] labels = {"유선 · ENET 케이블", "무선 · WiFi OBD"};
         for (int i = 0; i < labels.length; i++) {
             final int idx = i;
-            JToggleButton b = new JToggleButton(labels[i]);
-            b.setFocusPainted(false);
-            b.setBorder(new EmptyBorder(9, 10, 9, 10));
+            JButton b = pill(labels[i], FIELD, 13f);
+            b.setBorder(new EmptyBorder(10, 10, 10, 10));
             b.addActionListener(e -> { connMode = idx; styleModes(); savePrefs(); });
-            g.add(b); row.add(b); modeBtns.add(b);
+            row.add(b); modeBtns.add(b);
         }
         c.add(row);
         c.add(Box.createVerticalStrut(10));
@@ -421,13 +450,8 @@ public class DesktopMain implements Engine.Ui {
     }
 
     private void styleModes() {
-        for (int i = 0; i < modeBtns.size(); i++) {
-            boolean sel = i == connMode;
-            JToggleButton b = modeBtns.get(i);
-            b.setSelected(sel);
-            b.setBackground(sel ? ACCENT : FIELD);
-            b.setForeground(sel ? Color.WHITE : TEXT);
-        }
+        for (int i = 0; i < modeBtns.size(); i++)
+            pillColor(modeBtns.get(i), i == connMode ? ACCENT : FIELD);
     }
 
     // ---------------------------------------------------------------- 페이지
@@ -532,11 +556,8 @@ public class DesktopMain implements Engine.Ui {
 
     private void showPage(int idx) {
         cards.show(pageHolder, String.valueOf(idx));
-        for (int i = 0; i < tabs.size(); i++) {
-            boolean sel = i == idx;
-            tabs.get(i).setBackground(sel ? ACCENT : CARD);
-            tabs.get(i).setForeground(sel ? Color.WHITE : DIM);
-        }
+        for (int i = 0; i < tabs.size(); i++)
+            pillColor(tabs.get(i), i == idx ? ACCENT : CARD);
     }
 
     // ---------------------------------------------------------------- 연결
@@ -721,7 +742,8 @@ public class DesktopMain implements Engine.Ui {
                 g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
                 g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
                 Color f = ref[0];
-                if (getModel().isPressed()) f = f.darker();
+                if (!isEnabled()) f = new Color((f.getRed()+BG.getRed())/2,(f.getGreen()+BG.getGreen())/2,(f.getBlue()+BG.getBlue())/2);
+                else if (getModel().isPressed()) f = f.darker();
                 else if (getModel().isRollover()) f = brighten(f);
                 int w = getWidth(), h = getHeight();
                 g2.setColor(f);
@@ -837,6 +859,10 @@ public class DesktopMain implements Engine.Ui {
 
     private void aiSay(String text) { addBubble(text, true); }
 
+    private Font uiFont(int style, float size) {
+        return (UI_FONT != null ? new Font(UI_FONT, style, Math.round(size)) : new Font("Dialog", style, Math.round(size)));
+    }
+
     private void addBubble(String text, boolean ai) {
         if (chatArea == null) return;
         JPanel line = new JPanel();
@@ -844,49 +870,47 @@ public class DesktopMain implements Engine.Ui {
         line.setOpaque(false);
         line.setAlignmentX(Component.LEFT_ALIGNMENT);
         line.setBorder(new EmptyBorder(4, 0, 4, 0));
+        final Color fill = ai ? new Color(0x27405F) : ACCENT;
+        JPanel bubble = new RoundFill(fill, 14);
+        bubble.setLayout(new BorderLayout());
+        bubble.setBorder(new EmptyBorder(9, 13, 9, 13));
+        bubble.setMaximumSize(new Dimension(560, Integer.MAX_VALUE));
+        JTextArea ta = new JTextArea(text);
+        ta.setLineWrap(true); ta.setWrapStyleWord(true); ta.setEditable(false); ta.setOpaque(false);
+        ta.setForeground(ai ? TEXT : Color.WHITE);
+        ta.setFont(uiFont(Font.PLAIN, 14));
+        ta.setColumns(34);
+        bubble.add(ta, BorderLayout.CENTER);
+        bubble.setAlignmentY(Component.TOP_ALIGNMENT);
         if (ai) {
-            JLabel av = new JLabel("AI", SwingConstants.CENTER);
-            av.setPreferredSize(new Dimension(26, 26));
-            av.setMaximumSize(new Dimension(26, 26));
-            av.setForeground(Color.WHITE);
-            av.setFont(av.getFont().deriveFont(Font.BOLD, 10f));
-            av.setOpaque(false);
-            av.setBorder(new EmptyBorder(0, 0, 0, 0));
-            JPanel avWrap = new RoundFill(ACCENT, 13);
-            avWrap.setLayout(new BorderLayout());
-            avWrap.add(av, BorderLayout.CENTER);
-            avWrap.setMaximumSize(new Dimension(26, 26));
-            avWrap.setPreferredSize(new Dimension(26, 26));
-            avWrap.setAlignmentY(Component.TOP_ALIGNMENT);
-            line.add(avWrap);
+            JComponent av = new JComponent() {
+                @Override protected void paintComponent(Graphics g) {
+                    Graphics2D g2 = (Graphics2D) g.create();
+                    g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                    g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+                    int d = Math.min(getWidth(), getHeight()) - 1;
+                    g2.setColor(ACCENT); g2.fillOval((getWidth() - d) / 2, (getHeight() - d) / 2, d, d);
+                    g2.setColor(Color.WHITE); g2.setFont(getFont());
+                    FontMetrics fm = g2.getFontMetrics();
+                    g2.drawString("AI", (getWidth() - fm.stringWidth("AI")) / 2, (getHeight() - fm.getHeight()) / 2 + fm.getAscent());
+                    g2.dispose();
+                }
+            };
+            av.setFont(uiFont(Font.BOLD, 11));
+            av.setPreferredSize(new Dimension(30, 30));
+            av.setMaximumSize(new Dimension(30, 30));
+            av.setAlignmentY(Component.TOP_ALIGNMENT);
+            line.add(av);
             line.add(Box.createHorizontalStrut(8));
+            line.add(bubble);
+            line.add(Box.createHorizontalGlue());
         } else {
             line.add(Box.createHorizontalGlue());
+            line.add(bubble);
         }
-        JComponent bubble = bubble(text, ai ? new Color(0x27405F) : ACCENT, ai ? TEXT : Color.WHITE);
-        bubble.setAlignmentY(Component.TOP_ALIGNMENT);
-        line.add(bubble);
         chatArea.add(line);
         chatArea.revalidate(); chatArea.repaint();
         chatScrollToBottom();
-    }
-
-    private JComponent bubble(String text, Color fill, Color fg) {
-        int w = Math.min(430, Math.max(110, 24 + text.length() * 10));   // 글자 수로 폭 추정(HTML 로 줄바꿈 높이 계산)
-        String rgb = String.format("#%06X", fg.getRGB() & 0xFFFFFF);
-        JLabel lb = new JLabel("<html><div style='width:" + w + "px; color:" + rgb + "'>" + escapeHtml(text) + "</div></html>");
-        lb.setForeground(fg);
-        lb.setFont(lb.getFont().deriveFont(13.5f));
-        lb.setBorder(new EmptyBorder(10, 13, 10, 13));
-        RoundFill p = new RoundFill(fill, 14);
-        p.setLayout(new BorderLayout());
-        p.add(lb, BorderLayout.CENTER);
-        p.setMaximumSize(new Dimension(w + 40, Integer.MAX_VALUE));
-        return p;
-    }
-
-    private static String escapeHtml(String s) {
-        return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
     }
 
     private static final class Choice { final String label; final Runnable act; Choice(String l, Runnable a){label=l;act=a;} }
@@ -1168,8 +1192,8 @@ public class DesktopMain implements Engine.Ui {
         updatePanel.setAlignmentX(Component.LEFT_ALIGNMENT);
         updatePanel.setBorder(new EmptyBorder(6, 0, 0, 0));
         updateLabel = label("", OKC, 13, true);
-        JButton b = new JButton("지금 업데이트");
-        styleBtn(b, true, false);
+        JButton b = pill("지금 업데이트", OKC, 14f);
+        b.setBorder(new EmptyBorder(9, 16, 9, 16));
         b.addActionListener(e -> onAppUpdate());
         actions.add(b);
         updatePanel.add(updateLabel);
