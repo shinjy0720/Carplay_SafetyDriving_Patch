@@ -87,6 +87,7 @@ jobs:
             --java-options "-Dfile.encoding=UTF-8" \
             --java-options "-Dapp.version=$APPVER" \
             --java-options "-Dapp.build=$GITHUB_RUN_NUMBER" \
+            --icon desktop/icon.ico \
             --dest build/out
 
       - name: Zip
