@@ -76,6 +76,17 @@ public class DesktopMain implements Engine.Ui {
 
     private static String UI_FONT;
 
+    /** 창(제목표시줄·작업표시줄) 아이콘을 앱 아이콘으로. */
+    private static void applyIcon(JFrame f) {
+        java.util.List<Image> imgs = new java.util.ArrayList<>();
+        for (String r : new String[]{"/icons/app-256.png", "/icons/app-64.png", "/icons/app-32.png"}) {
+            try (java.io.InputStream in = DesktopMain.class.getResourceAsStream(r)) {
+                if (in != null) imgs.add(javax.imageio.ImageIO.read(in));
+            } catch (Exception ignored) {}
+        }
+        if (!imgs.isEmpty()) f.setIconImages(imgs);
+    }
+
     /** 설치 앱과 동일한 글꼴(마루부리)로 맞춘다. 번들 폰트가 없으면 기본 글꼴로 안전하게 동작. */
     private static void setupFonts() {
         try { UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName()); } catch (Exception ignored) {}
@@ -109,6 +120,7 @@ public class DesktopMain implements Engine.Ui {
         keys = new SshKeys(new File(baseDir, "ssh"));
 
         frame = new JFrame("MINI 카플레이 안심주행 패치");
+        applyIcon(frame);
         frame.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
         frame.setMinimumSize(new Dimension(1000, 640));
         frame.getContentPane().setBackground(BG);

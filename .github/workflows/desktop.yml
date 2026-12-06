@@ -57,6 +57,13 @@ jobs:
           TXT
           ls -la build/classes/fonts
 
+      - name: Bundle app window icons
+        shell: bash
+        run: |
+          mkdir -p build/classes/icons
+          cp desktop/appicons/app-*.png build/classes/icons/
+          ls -la build/classes/icons
+
       - name: Package jars
         shell: bash
         run: |
