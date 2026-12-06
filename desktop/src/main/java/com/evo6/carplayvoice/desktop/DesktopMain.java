@@ -267,14 +267,12 @@ public class DesktopMain implements Engine.Ui {
         logArea = new JTextArea(10, 20);
         logArea.setEditable(false);
         logArea.setLineWrap(true);
-        logArea.setBackground(new Color(0x0A0F18));
+        logArea.setOpaque(false);
         logArea.setForeground(TEXT);
         logArea.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 12));
         logArea.setMargin(new Insets(8, 8, 8, 8));
         JScrollPane sp = new JScrollPane(logArea);
-        sp.setBorder(new RoundLine(LINE, 14, 2));
-        sp.getViewport().setBackground(new Color(0x0A0F18));
-        b.add(sp, BorderLayout.CENTER);
+        b.add(roundScrollBox(sp, new Color(0x0A0F18)), BorderLayout.CENTER);   // 모서리까지 둥근 로그 블록
         JPanel south = new JPanel(new BorderLayout(0, 4));
         south.setBackground(BG);
         progLabel = label("대기", DIM, 12, false);
@@ -799,9 +797,12 @@ public class DesktopMain implements Engine.Ui {
         chips.setBorder(new EmptyBorder(0, 0, 8, 0));
         stepChips = new JLabel[STEP_NAMES.length];
         for (int i = 0; i < STEP_NAMES.length; i++) {
-            stepChips[i] = label((i + 1) + " " + STEP_NAMES[i], DIM, 13, true);
-            stepChips[i].setBorder(new EmptyBorder(4, 10, 4, 10));
-            chips.add(stepChips[i]);
+            RoundChip chip = new RoundChip((i + 1) + " " + STEP_NAMES[i]);
+            chip.setForeground(DIM);
+            chip.setFont(uiFont(Font.BOLD, 13));
+            chip.setBorder(new EmptyBorder(6, 14, 6, 14));
+            stepChips[i] = chip;
+            chips.add(chip);
             chips.add(Box.createHorizontalStrut(6));
         }
         chips.add(Box.createHorizontalGlue());
@@ -821,11 +822,8 @@ public class DesktopMain implements Engine.Ui {
         bottomHold.add(chatArea, BorderLayout.SOUTH);   // 아래에서부터 쌓임
         ChatView host2 = new ChatView(bottomHold);
         chatScroll = new JScrollPane(host2, JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED, JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
-        chatScroll.setBorder(new RoundLine(LINE, 16, 2));
-        chatScroll.getViewport().setBackground(CARD);
-        chatScroll.setBackground(CARD);
         chatScroll.getVerticalScrollBar().setUnitIncrement(24);
-        v.add(chatScroll, BorderLayout.CENTER);
+        v.add(roundScrollBox(chatScroll, CARD), BorderLayout.CENTER);   // 모서리까지 둥근 채팅 블록
         return v;
     }
 
@@ -849,9 +847,10 @@ public class DesktopMain implements Engine.Ui {
         if (stepChips == null) return;
         for (int i = 0; i < stepChips.length; i++) {
             boolean on = i == active, done = i < active;
-            stepChips[i].setForeground(on ? Color.WHITE : done ? OKC : DIM);
-            stepChips[i].setOpaque(on);
-            stepChips[i].setBackground(on ? ACCENT : BG);
+            RoundChip c = (RoundChip) stepChips[i];
+            c.fill = on ? ACCENT : null;
+            c.setForeground(on ? Color.WHITE : done ? OKC : DIM);
+            c.repaint();
         }
     }
 
@@ -979,18 +978,48 @@ public class DesktopMain implements Engine.Ui {
         }
     }
 
-    /** 둥근 단색 배경 패널. */
+    /** 둥근 단색 배경 패널(선택적으로 테두리선). */
     private static final class RoundFill extends JPanel {
-        final Color fill; final int arc;
+        final Color fill; final int arc; Color stroke;
         RoundFill(Color fill, int arc) { this.fill = fill; this.arc = arc; setOpaque(false); }
+        RoundFill(Color fill, int arc, Color stroke) { this(fill, arc); this.stroke = stroke; }
         @Override protected void paintComponent(Graphics g) {
             Graphics2D g2 = (Graphics2D) g.create();
             g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
             g2.setColor(fill);
             g2.fillRoundRect(0, 0, getWidth(), getHeight(), arc * 2, arc * 2);
+            if (stroke != null) { g2.setColor(stroke); g2.drawRoundRect(0, 0, getWidth() - 1, getHeight() - 1, arc * 2, arc * 2); }
             g2.dispose();
             super.paintComponent(g);
         }
+    }
+
+    /** 진행 단계 칩: 활성일 때만 둥근 배경. */
+    private static final class RoundChip extends JLabel {
+        Color fill;
+        RoundChip(String t) { super(t, SwingConstants.CENTER); setOpaque(false); }
+        @Override protected void paintComponent(Graphics g) {
+            if (fill != null) {
+                Graphics2D g2 = (Graphics2D) g.create();
+                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                g2.setColor(fill);
+                g2.fillRoundRect(0, 0, getWidth(), getHeight(), 16, 16);
+                g2.dispose();
+            }
+            super.paintComponent(g);
+        }
+    }
+
+    /** JScrollPane 을 둥근 배경 블록으로 감싼다(뷰포트 투명 → 모서리까지 둥글게). */
+    private JPanel roundScrollBox(JScrollPane sp, Color bg) {
+        sp.setBorder(new EmptyBorder(0, 0, 0, 0));
+        sp.setOpaque(false);
+        sp.getViewport().setOpaque(false);
+        RoundFill box = new RoundFill(bg, 15, LINE);
+        box.setLayout(new BorderLayout());
+        box.setBorder(new EmptyBorder(8, 10, 8, 10));
+        box.add(sp, BorderLayout.CENTER);
+        return box;
     }
 
     /** 둥근 테두리. */
