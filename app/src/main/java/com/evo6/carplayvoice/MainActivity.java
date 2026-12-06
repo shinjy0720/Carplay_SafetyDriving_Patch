@@ -71,6 +71,15 @@ public class MainActivity extends Activity implements Engine.Ui {
     private TextView keyInfo;
     private SharedPreferences prefs;
     private volatile boolean busy;
+    private volatile String lastError;   // 직전 작업 실패 사유(성공이면 null)
+    // 초보용(대화형)/전문가용 전환
+    private boolean chatMode = true;
+    private boolean testMode;
+    private Button tabBeg, tabExp, tabTest;
+    private LinearLayout chatArea, chatView, choicesRow;
+    private ScrollView chatScroll;
+    private View expertView, expertTabs;
+    private TextView[] stepChips;
 
     private TextView status, logView, progLabel, modeHelp, netInfo, diagView;
     private ScrollView logScroll;
@@ -168,6 +177,12 @@ public class MainActivity extends Activity implements Engine.Ui {
         credit.setTextColor(DIM); credit.setTextSize(11);
         titleCol.addView(title); titleCol.addView(sub); titleCol.addView(credit);
         titleRow.addView(titleCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        tabBeg = modeTabBtn("초보용", true);
+        tabExp = modeTabBtn("전문가용", false);
+        titleRow.addView(tabBeg);
+        View tg = new View(this); titleRow.addView(tg, new LinearLayout.LayoutParams(dp(4), dp(1)));
+        titleRow.addView(tabExp);
+        View tg2 = new View(this); titleRow.addView(tg2, new LinearLayout.LayoutParams(dp(8), dp(1)));
         Button hdrUpd = new Button(this);
         hdrUpd.setText("업데이트 확인"); hdrUpd.setAllCaps(false);
         hdrUpd.setTextSize(12); hdrUpd.setTypeface(Typeface.DEFAULT_BOLD);
@@ -227,6 +242,7 @@ public class MainActivity extends Activity implements Engine.Ui {
             tabs.add(t);
         }
         hs.addView(tabRow);
+        expertTabs = hs;
         root.addView(hs);
 
         final ScrollView sv = new ScrollView(this);
@@ -271,7 +287,10 @@ public class MainActivity extends Activity implements Engine.Ui {
         svWrap.addView(bar, blp);
         sv.setOnScrollChangeListener((v, x, y, ox, oy) -> bar.invalidate());
         sv.getViewTreeObserver().addOnGlobalLayoutListener(() -> bar.invalidate());
+        expertView = svWrap;
         root.addView(svWrap, new LinearLayout.LayoutParams(MATCH, 0, 3f));
+        chatView = buildChatView();
+        root.addView(chatView, new LinearLayout.LayoutParams(MATCH, 0, 3f));
 
         LinearLayout bottom = new LinearLayout(this);
         bottom.setOrientation(LinearLayout.VERTICAL);
@@ -316,6 +335,7 @@ public class MainActivity extends Activity implements Engine.Ui {
         lslp.topMargin = dp(8);
         bottom.addView(logScroll, lslp);
         root.addView(bottom, new LinearLayout.LayoutParams(MATCH, 0, 2f));
+        setChatMode(true);   // 기본은 초보용(대화형)
         return root;
     }
 
@@ -868,6 +888,315 @@ public class MainActivity extends Activity implements Engine.Ui {
 
     // ------------------------------------------------------------------ 작업 실행
 
+    // ==================== 초보용(대화형) ====================
+
+    private static final String[] STEP_NAMES = {"준비", "연결", "패치", "마무리"};
+
+    private Button modeTabBtn(String label, boolean chat) {
+        Button b = new Button(this);
+        b.setText(label); b.setAllCaps(false);
+        b.setTextSize(12); b.setTypeface(Typeface.DEFAULT_BOLD);
+        b.setStateListAnimator(null);
+        b.setMinWidth(0); b.setMinimumWidth(0); b.setMinHeight(0); b.setMinimumHeight(0);
+        b.setPadding(dp(12), dp(7), dp(12), dp(7));
+        b.setOnClickListener(v -> setChatMode(chat));
+        return b;
+    }
+
+    private void styleModeTabs() {
+        if (tabBeg != null) { tabBeg.setBackground(round(chatMode ? ACCENT : FIELD, chatMode ? 0 : LINE, 10)); tabBeg.setTextColor(chatMode ? ONACC : TEXT); }
+        if (tabExp != null) { tabExp.setBackground(round(chatMode ? FIELD : ACCENT, chatMode ? LINE : 0, 10)); tabExp.setTextColor(chatMode ? TEXT : ONACC); }
+    }
+
+    private void setChatMode(boolean chat) {
+        chatMode = chat;
+        styleModeTabs();
+        if (chatView != null) chatView.setVisibility(chat ? View.VISIBLE : View.GONE);
+        if (expertView != null) expertView.setVisibility(chat ? View.GONE : View.VISIBLE);
+        if (expertTabs != null) expertTabs.setVisibility(chat ? View.GONE : View.VISIBLE);
+        if (chat && chatArea != null && chatArea.getChildCount() == 0) convStart();
+    }
+
+    private LinearLayout buildChatView() {
+        LinearLayout v = new LinearLayout(this);
+        v.setOrientation(LinearLayout.VERTICAL);
+        v.setPadding(dp(12), dp(4), dp(12), dp(8));
+        // 단계 칩 + 테스트
+        LinearLayout chips = new LinearLayout(this);
+        chips.setGravity(Gravity.CENTER_VERTICAL);
+        stepChips = new TextView[STEP_NAMES.length];
+        for (int i = 0; i < STEP_NAMES.length; i++) {
+            TextView c = new TextView(this);
+            c.setText((i + 1) + " " + STEP_NAMES[i]);
+            c.setTextSize(12); c.setTypeface(Typeface.DEFAULT_BOLD);
+            c.setTextColor(DIM);
+            c.setPadding(dp(10), dp(5), dp(10), dp(5));
+            stepChips[i] = c;
+            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            clp.rightMargin = dp(4);
+            chips.addView(c, clp);
+        }
+        View sp = new View(this); chips.addView(sp, new LinearLayout.LayoutParams(0, dp(1), 1f));
+        tabTest = new Button(this);
+        tabTest.setAllCaps(false); tabTest.setTextSize(12); tabTest.setTypeface(Typeface.DEFAULT_BOLD);
+        tabTest.setStateListAnimator(null);
+        tabTest.setMinWidth(0); tabTest.setMinimumWidth(0); tabTest.setMinHeight(0); tabTest.setMinimumHeight(0);
+        tabTest.setPadding(dp(12), dp(6), dp(12), dp(6));
+        tabTest.setOnClickListener(x -> toggleTest());
+        styleTestTab();
+        chips.addView(tabTest);
+        v.addView(chips, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        // 채팅 영역(둥근 카드)
+        chatArea = new LinearLayout(this);
+        chatArea.setOrientation(LinearLayout.VERTICAL);
+        chatArea.setPadding(dp(10), dp(10), dp(10), dp(10));
+        chatScroll = new ScrollView(this);
+        chatScroll.setBackground(round(CARD, LINE, 16));
+        chatScroll.addView(chatArea);
+        LinearLayout.LayoutParams calp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
+        calp.topMargin = dp(8);
+        v.addView(chatScroll, calp);
+        return v;
+    }
+
+    private void styleTestTab() {
+        if (tabTest == null) return;
+        tabTest.setText(testMode ? "테스트 종료" : "🧪 테스트");
+        tabTest.setBackground(round(testMode ? WARNC : FIELD, testMode ? 0 : LINE, 10));
+        tabTest.setTextColor(testMode ? 0xFF0E1420 : TEXT);
+    }
+
+    private void toggleTest() {
+        testMode = !testMode;
+        styleTestTab();
+        log(testMode ? "· 테스트 모드 켜짐 — 실제 차량 연결 없이 연습만 합니다(아무것도 바뀌지 않음)."
+                     : "· 테스트 모드 꺼짐 — 이제부터 실제로 동작합니다.");
+        if (chatMode && chatArea != null && chatArea.getChildCount() > 0)
+            aiSay(testMode ? "테스트 모드를 켰어요. 실제 차량에 연결하지 않고 끝까지 연습할 수 있어요. 아무것도 실제로 바뀌지 않아요."
+                           : "테스트 모드를 껐어요. 이제부터는 실제로 동작하니 차량 연결을 확인하세요.");
+    }
+
+    private void updateChips(int active) {
+        if (stepChips == null) return;
+        for (int i = 0; i < stepChips.length; i++) {
+            boolean on = i == active, done = i < active;
+            stepChips[i].setTextColor(on ? ONACC : done ? OKC : DIM);
+            stepChips[i].setBackground(on ? round(ACCENT, 0, 12) : null);
+        }
+    }
+
+    // ---- 말풍선 엔진 ----
+
+    private void aiSay(String text) { addBubble(text, true); }
+
+    private void addBubble(String text, boolean ai) {
+        if (chatArea == null) return;
+        LinearLayout line = new LinearLayout(this);
+        line.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        llp.topMargin = dp(6);
+        line.setLayoutParams(llp);
+        if (ai) {
+            TextView av = new TextView(this);
+            av.setText("AI"); av.setTextColor(ONACC); av.setTextSize(10);
+            av.setGravity(Gravity.CENTER); av.setTypeface(Typeface.DEFAULT_BOLD);
+            android.graphics.drawable.GradientDrawable ag = new android.graphics.drawable.GradientDrawable();
+            ag.setShape(android.graphics.drawable.GradientDrawable.OVAL); ag.setColor(ACCENT);
+            av.setBackground(ag);
+            LinearLayout.LayoutParams al = new LinearLayout.LayoutParams(dp(26), dp(26));
+            al.rightMargin = dp(8); al.topMargin = dp(2);
+            line.addView(av, al);
+        } else {
+            line.addView(new View(this), new LinearLayout.LayoutParams(0, dp(1), 1f));
+        }
+        TextView bubble = new TextView(this);
+        bubble.setText(text); bubble.setTextColor(ai ? TEXT : ONACC); bubble.setTextSize(13.5f);
+        bubble.setPadding(dp(12), dp(10), dp(12), dp(10));
+        bubble.setMaxWidth(dp(250));
+        bubble.setBackground(round(ai ? 0xFF27405F : ACCENT, 0, 14));
+        line.addView(bubble, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        chatArea.addView(line);
+        chatScrollToBottom();
+    }
+
+    private static final class Choice { final String label; final Runnable act; Choice(String l, Runnable a){label=l;act=a;} }
+    private Choice ch(String label, Runnable act) { return new Choice(label, act); }
+
+    private void choices(Choice... cs) {
+        if (chatArea == null) return;
+        choicesRow = new LinearLayout(this);
+        choicesRow.setOrientation(LinearLayout.VERTICAL);
+        final LinearLayout box = choicesRow;
+        for (final Choice c : cs) {
+            LinearLayout line = new LinearLayout(this);
+            line.setOrientation(LinearLayout.HORIZONTAL);
+            LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            llp.topMargin = dp(6);
+            line.setLayoutParams(llp);
+            line.addView(new View(this), new LinearLayout.LayoutParams(0, dp(1), 1f));
+            TextView b = new TextView(this);
+            b.setText(c.label); b.setTextColor(ONACC); b.setTextSize(13.5f); b.setTypeface(Typeface.DEFAULT_BOLD);
+            b.setPadding(dp(14), dp(11), dp(14), dp(11));
+            b.setMaxWidth(dp(270));
+            b.setBackground(round(ACCENT, 0, 14));
+            b.setOnClickListener(v -> {
+                if (choicesRow == box) { chatArea.removeView(box); choicesRow = null; }
+                addBubble(c.label, false);
+                c.act.run();
+            });
+            line.addView(b, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            box.addView(line);
+        }
+        chatArea.addView(box);
+        chatScrollToBottom();
+    }
+
+    private void chatScrollToBottom() {
+        if (chatScroll != null) chatScroll.post(() -> chatScroll.fullScroll(View.FOCUS_DOWN));
+    }
+
+    private void convRun(Runnable trigger, Runnable onDone) {
+        lastError = null;
+        trigger.run();
+        final android.os.Handler h = new android.os.Handler(getMainLooper());
+        h.postDelayed(new Runnable() {
+            @Override public void run() { if (busy) h.postDelayed(this, 150); else onDone.run(); }
+        }, 350);
+    }
+
+    // ---- 대화 흐름 ----
+
+    private void convStart() {
+        updateChips(0);
+        aiSay("NBT Evo (iDrive 5·6) CarPlay 안심주행 패치예요. 목적지를 넣지 않아도 길안내 음성이 나오게 해드려요. "
+                + "이 작업은 헤드유닛 고장 위험이 있고 책임은 본인에게 있어요. 차는 정차한 채로 시동(ACC)을 켜 주세요. (SSH 는 이미 열려 있어야 해요.) 준비됐나요?");
+        choices(
+                ch("네, 확인했어요", () -> { if (ackRisk != null) ackRisk.setChecked(true); if (ackPark != null) ackPark.setChecked(true); convConnMethod(); }),
+                ch("아니요 (닫기)", () -> {})
+        );
+    }
+
+    private void convConnMethod() {
+        updateChips(1);
+        aiSay("헤드유닛에 어떻게 연결할까요?");
+        choices(
+                ch("유선 (USB-이더넷 + ENET)", () -> { if (modeGroup != null) modeGroup.check(1000 + NetTools.MODE_ETHERNET); convConnect(); }),
+                ch("무선 (Wi-Fi OBD)", () -> { if (modeGroup != null) modeGroup.check(1000 + NetTools.MODE_WIFI); convConnect(); })
+        );
+    }
+
+    private void convConnect() {
+        if (testMode) {
+            aiSay("테스트 모드예요. 실제 차량에는 연결하지 않고 연결된 것처럼 진행해요. 잠깐만요…");
+            convRun(() -> run("테스트 연결", () -> { Thread.sleep(500); log("· (테스트) 헤드유닛 탐색…"); log("· (테스트) 연결 성공"); }),
+                    () -> { aiSay("연결됐어요 ✓ (테스트)"); convDiagnose(); });
+            return;
+        }
+        if (host != null) host.setText("");
+        aiSay("연결할게요. IP·포트·비밀번호는 자동으로 맞춰요. 잠깐만요…");
+        convRun(() -> connect(true), () -> {
+            if (engine.connected()) { aiSay("연결됐어요 ✓"); convDiagnose(); }
+            else { aiSay("연결이 안 됐어요" + (lastError != null ? " (" + lastError + ")" : "") + ". 어떻게 할까요?");
+                   choices(ch("다시 연결", this::convConnect), ch("연결 방법 다시", this::convConnMethod), ch("닫기", () -> {})); }
+        });
+    }
+
+    private void convDiagnose() {
+        updateChips(2);
+        if (testMode) {
+            aiSay("헤드유닛 상태를 확인할게요… (테스트)");
+            convRun(() -> run("테스트 진단", () -> { Thread.sleep(600); log("· (테스트) Connectivity 분석…"); log("· (테스트) 원본 상태 확인"); }),
+                    () -> { aiSay("지금은 원본 상태예요(테스트). 패치하면 목적지 없이도 안내음이 나와요. 패치할까요?");
+                            choices(ch("패치할게요", this::convPatch), ch("취소", () -> {})); });
+            return;
+        }
+        aiSay("헤드유닛 상태를 확인할게요…");
+        convRun(() -> run("진단", () -> engine.diagnose()), this::convAfterDiagnose);
+    }
+
+    private void convAfterDiagnose() {
+        if (lastError != null) {
+            aiSay("상태를 확인하지 못했어요: " + lastError + ". 다시 해볼까요?");
+            choices(ch("다시 확인", this::convDiagnose), ch("연결 다시", this::convConnMethod), ch("닫기", () -> {}));
+            return;
+        }
+        Patch.Analysis a = engine.lastDiagnosis();
+        Patch.State st = a != null ? a.state : null;
+        if (st == Patch.State.ORIGINAL) {
+            aiSay("원본 상태예요. 패치하면 목적지 없이도 안내음이 나와요. 패치할까요? (원본은 자동 백업돼서 언제든 되돌릴 수 있어요.)");
+            choices(ch("패치할게요", this::convPatch), ch("취소", () -> {}));
+        } else if (st == Patch.State.PATCHED) {
+            aiSay("이미 패치돼 있어요. 안내음이 안 나오면 재부팅만 하면 돼요. 어떻게 할까요?");
+            choices(ch("재부팅", this::convReboot), ch("원래대로 복원", this::convRestore), ch("닫기", () -> {}));
+        } else if (st == Patch.State.WRONG_PATCH) {
+            aiSay("이전 버전이 잘못 패치한 파일이에요(안내음이 안 나오는 원인). 먼저 원래대로 복원한 뒤 다시 패치하는 게 좋아요.");
+            choices(ch("복원하기", this::convRestore), ch("닫기", () -> {}));
+        } else {
+            aiSay("이 헤드유닛 펌웨어는 아직 지원하지 않거나 상태를 확정할 수 없어요. 무리하게 건드리지 않을게요.");
+            choices(ch("다시 확인", this::convDiagnose), ch("닫기", () -> {}));
+        }
+    }
+
+    private void convPatch() {
+        if (testMode) {
+            aiSay("패치할게요. (테스트라 실제로는 아무것도 바뀌지 않아요)");
+            convRun(() -> run("테스트 패치", () -> { String[] s = {"· (테스트) 백업…","· (테스트) NOP 적용…","· (테스트) 교체…","· (테스트) 확인…"};
+                        for (String x : s) { Thread.sleep(500); log(x); } log("✓ (테스트) 패치 완료"); }),
+                    () -> { aiSay("패치가 끝났어요! ✓ (테스트) 재부팅하면 적용돼요."); convDone(); });
+            return;
+        }
+        aiSay("패치를 시작할게요. 아래 로그를 봐 주세요…");
+        convRun(() -> run("패치", () -> engine.patch(usbBackup != null && usbBackup.isChecked())), () -> {
+            if (lastError == null) { aiSay("패치가 끝났어요! ✓ 재부팅하면 적용돼요."); convDone(); }
+            else { aiSay("패치 중 멈췄어요: " + lastError); choices(ch("다시 시도", this::convDiagnose), ch("닫기", () -> {})); }
+        });
+    }
+
+    private void convDone() {
+        updateChips(3);
+        choices(ch("완료(재부팅)", this::convReboot), ch("복구(문제시)", this::convRestore), ch("프로그램 종료", this::quitApp));
+    }
+
+    private void convReboot() {
+        if (testMode) {
+            aiSay("헤드유닛을 재부팅할게요… (테스트)");
+            convRun(() -> run("테스트 재부팅", () -> { Thread.sleep(700); log("· (테스트) 앱 리셋 신호 전송"); }),
+                    () -> { aiSay("재부팅을 보냈어요(테스트). 화면이 꺼졌다 돌아오면 끝이에요."); choices(ch("처음으로", this::convReset), ch("프로그램 종료", this::quitApp)); });
+            return;
+        }
+        aiSay("헤드유닛을 재부팅할게요…");
+        convRun(() -> run("재부팅", () -> engine.rebootViaSsh(engine.patchStarted)), () -> {
+            aiSay(lastError == null ? "재부팅을 보냈어요. 화면이 꺼졌다 돌아오면 끝이에요." : "재부팅에 문제가 있었어요: " + lastError);
+            choices(ch("처음으로", this::convReset), ch("프로그램 종료", this::quitApp));
+        });
+    }
+
+    private void convRestore() {
+        if (testMode) {
+            aiSay("원래대로 되돌릴게요… (테스트)");
+            convRun(() -> run("테스트 복원", () -> { Thread.sleep(700); log("· (테스트) 원본(.orig) 복원"); }),
+                    () -> { aiSay("원본으로 되돌렸어요 ✓ (테스트)"); choices(ch("재부팅", this::convReboot), ch("처음으로", this::convReset)); });
+            return;
+        }
+        aiSay("차량 안에 보관된 원본(.orig)으로 되돌릴게요…");
+        convRun(() -> run("복원", () -> engine.restoreFromOrig()), () -> {
+            aiSay(lastError == null ? "원본으로 되돌렸어요 ✓ 재부팅하면 반영돼요." : "복원 중 문제가 있었어요: " + lastError);
+            choices(ch("재부팅", this::convReboot), ch("처음으로", this::convReset));
+        });
+    }
+
+    private void convReset() {
+        if (chatArea != null) chatArea.removeAllViews();
+        choicesRow = null;
+        convStart();
+    }
+
+    private void quitApp() {
+        new AlertDialog.Builder(this).setTitle("종료").setMessage("프로그램을 종료할까요?")
+                .setPositiveButton("종료", (d, w) -> { finishAffinity(); System.exit(0); })
+                .setNegativeButton("취소", null).show();
+    }
+
     interface Task { void run() throws Exception; }
 
     private boolean acked() {
@@ -886,7 +1215,7 @@ public class MainActivity extends Activity implements Engine.Ui {
 
     private void run(final String name, final Task t) {
         if (busy) { toast("다른 작업이 진행 중입니다."); return; }
-        busy = true;
+        busy = true; lastError = null;
         setActionsEnabled(false);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         startKeepAlive(true);
@@ -904,6 +1233,7 @@ public class MainActivity extends Activity implements Engine.Ui {
                 fail = "오류: " + e.getClass().getSimpleName() + ": " + e.getMessage();
             }
             final String f = fail;
+            lastError = fail;
             final boolean dc = disconnected || !engine.connected();
             main.post(() -> {
                 busy = false;
