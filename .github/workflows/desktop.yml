@@ -107,13 +107,21 @@ jobs:
       - name: Single-exe (포터블 · 자동 압축해제 실행형)
         shell: bash
         run: |
+          set -e
           APP="MINI-CarPlay-SafeDrive-Patch"
+          SFX=""
+          for c in "C:/Program Files/7-Zip/7zSD.sfx"; do [ -f "$c" ] && SFX="$c" && break; done
+          if [ -z "$SFX" ]; then
+            for u in https://www.7-zip.org/a/7z2301-extra.7z https://www.7-zip.org/a/7z1900-extra.7z; do
+              curl -fsSL -o extra.7z "$u" && break || true
+            done
+            7z e -y extra.7z 7zSD.sfx -o"$PWD/sfxmod" >/dev/null
+            SFX="$PWD/sfxmod/7zSD.sfx"
+          fi
+          echo "SFX module: $SFX"; [ -f "$SFX" ]
           cd build/out
           ( cd "$APP" && 7z a -r -mx=5 "../app.7z" "*" >/dev/null )
           printf ';!@Install@!UTF-8!\nTitle="MINI 카플레이 안심주행 패치"\nGUIMode="2"\nRunProgram="%s.exe"\n;!@InstallEnd@!\n' "$APP" > config.txt
-          SFX="C:/Program Files/7-Zip/7zSD.sfx"
-          [ -f "$SFX" ] || SFX="$(dirname "$(which 7z)")/7zSD.sfx"
-          echo "SFX module: $SFX"
           cat "$SFX" config.txt app.7z > "../../${APP}-win64-v${APP_VER}-portable.exe"
           cd ../..
           ls -la "${APP}-win64-v${APP_VER}-portable.exe"
