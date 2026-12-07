@@ -104,6 +104,21 @@ jobs:
           cd ../..
           sha256sum MINI-CarPlay-SafeDrive-Patch-win64-*.zip | tee SHA256SUMS-win.txt
 
+      - name: Single-exe (포터블 · 자동 압축해제 실행형)
+        shell: bash
+        run: |
+          APP="MINI-CarPlay-SafeDrive-Patch"
+          cd build/out
+          ( cd "$APP" && 7z a -r -mx=5 "../app.7z" "*" >/dev/null )
+          printf ';!@Install@!UTF-8!\nTitle="MINI 카플레이 안심주행 패치"\nGUIMode="2"\nRunProgram="%s.exe"\n;!@InstallEnd@!\n' "$APP" > config.txt
+          SFX="C:/Program Files/7-Zip/7zSD.sfx"
+          [ -f "$SFX" ] || SFX="$(dirname "$(which 7z)")/7zSD.sfx"
+          echo "SFX module: $SFX"
+          cat "$SFX" config.txt app.7z > "../../${APP}-win64-v${APP_VER}-portable.exe"
+          cd ../..
+          ls -la "${APP}-win64-v${APP_VER}-portable.exe"
+          sha256sum "${APP}-win64-v${APP_VER}-portable.exe" | tee -a SHA256SUMS-win.txt
+
       - name: Publish app update (app-pc-v2.0.P-<빌드>)
         if: ${{ github.event_name != 'pull_request' && startsWith(github.ref, 'refs/heads/') }}
         uses: softprops/action-gh-release@v2
@@ -113,8 +128,11 @@ jobs:
           make_latest: false
           body: |
             MINI 카플레이 안심주행 패치 **PC(Windows) 프로그램 v${{ env.APP_VER }}**.
-            프로그램을 열면 새 버전 알림이 뜨고 '지금 업데이트'로 바로 바뀝니다(로그인 불필요). 처음 설치는 아래 zip 을 풀어 exe 실행.
+            프로그램을 열면 새 버전 알림이 뜨고 '지금 업데이트'로 바로 바뀝니다(로그인 불필요).
+            · **…-portable.exe** : 파일 하나만 받아 더블클릭하면 바로 실행(폴더 없음). 업데이트는 새 portable.exe 를 다시 받으세요.
+            · **…-win64-….zip** : 압축을 풀어 쓰는 폴더형. 프로그램 안에서 자동 업데이트됩니다.
           files: |
+            MINI-CarPlay-SafeDrive-Patch-win64-v*-portable.exe
             MINI-CarPlay-SafeDrive-Patch-win64-*.zip
             SHA256SUMS-win.txt
 
