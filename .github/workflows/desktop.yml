@@ -109,17 +109,15 @@ jobs:
         run: |
           set -e
           APP="MINI-CarPlay-SafeDrive-Patch"
-          curl -fsSL -o extra.7z https://github.com/ip7z/7zip/releases/download/26.06/7z2606-extra.7z \
-            || curl -fsSL -o extra.7z https://www.7-zip.org/a/7z2301-extra.7z
+          curl -fsSL -o extra.7z https://www.7-zip.org/a/7z2301-extra.7z \
+            || curl -fsSL -o extra.7z https://github.com/ip7z/7zip/releases/download/23.01/7z2301-extra.7z
           ls -la extra.7z
-          7z e -y extra.7z 7zSD.sfx -osfxmod
-          ls -la sfxmod
-          test -f sfxmod/7zSD.sfx
-          cd build/out
-          ( cd "$APP" && 7z a -r -mx=5 "../app.7z" "*" >/dev/null )
+          7z x -y extra.7z -osfxmod >/dev/null
+          SFX=$(find sfxmod -iname '7zSD.sfx' | head -1)
+          echo "SFX module: $SFX"; test -n "$SFX"
+          ( cd "build/out/$APP" && 7z a -r -mx=5 "../../../app.7z" "*" >/dev/null )
           printf ';!@Install@!UTF-8!\nTitle="MINI 카플레이 안심주행 패치"\nGUIMode="2"\nRunProgram="%s.exe"\n;!@InstallEnd@!\n' "$APP" > config.txt
-          cat ../../sfxmod/7zSD.sfx config.txt app.7z > "../../${APP}-win64-v${APP_VER}-portable.exe"
-          cd ../..
+          cat "$SFX" config.txt app.7z > "${APP}-win64-v${APP_VER}-portable.exe"
           ls -la "${APP}-win64-v${APP_VER}-portable.exe"
           sha256sum "${APP}-win64-v${APP_VER}-portable.exe" | tee -a SHA256SUMS-win.txt
 
