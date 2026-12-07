@@ -109,9 +109,11 @@ jobs:
         run: |
           set -e
           APP="MINI-CarPlay-SafeDrive-Patch"
-          curl -fsSL -o extra.7z https://www.7-zip.org/a/7z2301-extra.7z \
-            || curl -fsSL -o extra.7z https://www.7-zip.org/a/7z1900-extra.7z
-          7z e -y extra.7z 7zSD.sfx -osfxmod >/dev/null
+          curl -fsSL -o extra.7z https://github.com/ip7z/7zip/releases/download/26.06/7z2606-extra.7z \
+            || curl -fsSL -o extra.7z https://www.7-zip.org/a/7z2301-extra.7z
+          ls -la extra.7z
+          7z e -y extra.7z 7zSD.sfx -osfxmod
+          ls -la sfxmod
           test -f sfxmod/7zSD.sfx
           cd build/out
           ( cd "$APP" && 7z a -r -mx=5 "../app.7z" "*" >/dev/null )
