@@ -35,12 +35,13 @@ jobs:
           echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
           echo "SIGNING_KEYSTORE_PATH=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
 
-      # 표시 버전은 3.0.0 고정. 자동 업데이트는 태그 끝 실행 번호(-N)로 판단하므로 N 이 올라가면 기존 앱도 계속 업데이트됨.
+      # 표시 버전 3.1.<패치>, 패치 = 실행 번호 - 60 (3.1.0 부터, 전에는 3.0.0 고정). 자동 업데이트는 태그 끝 실행 번호(-N)로 판단하므로 N 이 올라가면 기존 앱도 계속 업데이트됨.
       - name: App version
         shell: bash
         run: |
-          echo "APP_VER=3.0.0" >> "$GITHUB_ENV"
-          echo "앱 버전 3.0.0 (빌드 $GITHUB_RUN_NUMBER)"
+          P=$((GITHUB_RUN_NUMBER - 60)); [ $P -lt 0 ] && P=0   # 3.1.0 부터 빌드마다 +1 (사용자 결정 2026-12-11)
+          echo "APP_VER=3.1.$P" >> "$GITHUB_ENV"
+          echo "앱 버전 3.1.$P (빌드 $GITHUB_RUN_NUMBER)"
 
       - name: Build release APK
         env:
