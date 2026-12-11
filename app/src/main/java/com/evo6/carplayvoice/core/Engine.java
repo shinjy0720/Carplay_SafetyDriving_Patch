@@ -48,10 +48,23 @@ public final class Engine {
     // 이번 연결에서 패치(교체)를 시도했는지. (패치 직후 패치 지점을 즉시 확인하므로 재부팅 때 전체 재검증은 하지 않는다.)
     public boolean patchStarted;
 
+    // 작업할 파일 경로. 보통은 Patch 의 /opt/conn/bin/… (실차 검증된 경로). CarPlay HUD 고급설정이 터치패드·노브 기능으로
+    // /opt/conn/bin/Connectivity 를 자기 래퍼(/var/opt/hmi/data/rw/carplaymenu/Connectivity, 경로 길이 45 → ls -l 크기 45)로 가는
+    // 경로관리자 링크로 바꿔 둔 차에선 그 경로로 읽으면 377바이트 스크립트가 나온다(실차 2026-12-11: "받은 377 / 예상 45").
+    // 그때는 디스크의 진짜 원본 /fs/sda0/opt/conn/bin/… 을 패치하고, 래퍼가 실행하던 복사본은 지운다 → 래퍼가 원본(패치됨)을 바로
+    // 실행하고, 다음 HMI 시작 때 CarPlay 고급설정이 패치된 원본으로 복사본을 다시 만든다(크기가 다르면 다시 복사하는 그 규칙).
+    private String LIVE = Patch.LIVE, ORIG = Patch.ORIG, NEW = Patch.NEW, RST = Patch.RST;
+    private boolean cpmShadow, shadowChecked;
+    static final String DISK_DIR = "/fs/sda0/opt/conn/bin";
+    static final String[] CPM_COPIES = { "/var/opt/hmi/data/rw/carplaymenu/bin/Connectivity",
+                                         "/fs/sda1/opt/hmi/data/ID5/carplaymenu/bin/Connectivity" };
+
     public void attach(HuShell s) {
         if (sh != null && sh != s) sh.close();
         sh = s;
         patchStarted = false;
+        shadowChecked = false; cpmShadow = false;
+        LIVE = Patch.LIVE; ORIG = Patch.ORIG; NEW = Patch.NEW; RST = Patch.RST;
     }
 
     public void detach() { if (sh != null) sh.close(); sh = null; }
@@ -64,7 +77,43 @@ public final class Engine {
 
     private HuShell need() throws Abort {
         if (sh == null || !sh.alive()) throw new Abort("헤드유닛에 연결되어 있지 않습니다.");
+        if (!shadowChecked) { shadowChecked = true; detectCarPlayShadow(sh); }
         return sh;
+    }
+
+    /** /opt/conn/bin/Connectivity 가 CarPlay HUD 고급설정의 래퍼 링크면 디스크 원본 경로로 바꾼다. */
+    private void detectCarPlayShadow(HuShell s) {
+        try {
+            String ls = s.exec("ls -l " + Patch.LIVE + " 2>/dev/null").text().trim();
+            long sz = s.size(Patch.LIVE);
+            boolean link = ls.startsWith("l") || ls.contains("->") || (sz >= 0 && sz < 4096);
+            if (!link) return;
+            String disk = DISK_DIR + "/Connectivity";
+            long dsz = s.size(disk);
+            if (dsz < 100000) {
+                ui.log("주의: " + Patch.LIVE + " 가 링크/스크립트인데 디스크 원본(" + disk + ")을 찾지 못했습니다. 그대로 진행합니다.");
+                return;
+            }
+            cpmShadow = true;
+            LIVE = disk; ORIG = DISK_DIR + "/Connectivity.orig"; NEW = DISK_DIR + "/Connectivity.new"; RST = DISK_DIR + "/Connectivity.rst";
+            ui.log("CarPlay HUD 고급설정이 Connectivity 를 래퍼로 바꿔 둔 상태입니다(터치패드·노브 기능). "
+                    + String.format("디스크의 진짜 원본(%s, %,d 바이트)으로 작업합니다.", disk, dsz));
+        } catch (IOException e) {
+            ui.log("Connectivity 링크 확인 실패(그대로 진행): " + e.getMessage());
+        }
+    }
+
+    /** 래퍼가 실행하던 CarPlay 고급설정의 복사본을 지운다: 래퍼는 원본으로 넘어가고, 다음 HMI 시작 때 원본에서 다시 복사된다. */
+    private void dropCarPlayCopy(HuShell s) {
+        if (!cpmShadow) return;
+        StringBuilder c = new StringBuilder();
+        for (String p : CPM_COPIES) c.append("rm -f ").append(p).append(" 2>/dev/null; ");
+        try {
+            s.exec(c.toString(), 30000);
+            ui.log("CarPlay 고급설정의 Connectivity 복사본을 지웠습니다 — 지금부터 디스크 원본이 실행되고, 다음 시작 때 복사본이 다시 만들어집니다.");
+        } catch (IOException e) {
+            ui.log("복사본 정리 실패(" + e.getMessage() + "): CarPlay 고급설정의 터치패드 기능을 껐다 켜거나 재부팅 후 다시 확인해 주세요.");
+        }
     }
 
     private HuShell.Progress prog(final String label) {
@@ -208,6 +257,7 @@ public final class Engine {
         }
         s.exec("rm -f " + SHM_NOP + " " + SHM_PATCHED);
         ui.log("패치 지점(NOP)·크기 확인 완료. 패치가 끝났습니다.");
+        dropCarPlayCopy(s);
         diag = Patch.analyze(expected);
     }
 
@@ -221,7 +271,7 @@ public final class Engine {
         ui.log(l == len ? "라이브 파일 크기는 정상입니다." : "라이브 파일 상태를 확인할 수 없습니다. 재부팅하지 마세요.");
     }
 
-    static String swapScript() {
+    String swapScript() {
         return "trap '' HUP INT TERM PIPE\n"
                 + "(\n"
                 + "rc=0\n"
@@ -242,7 +292,7 @@ public final class Engine {
                 + ") >/dev/null 2>&1\n";
     }
 
-    static String restoreScript(String src) {
+    String restoreScript(String src) {
         return "trap '' HUP INT TERM PIPE\n"
                 + "(\n"
                 + "rc=0\n"
@@ -426,6 +476,7 @@ public final class Engine {
         if (!a.sha256.equals(Patch.sha256(s.download(LIVE, src.length, prog("복원 확인 중")))))
             throw new Abort("복원 후 확인에 실패했습니다. 재부팅하지 마시고 다시 시도해 주세요.");
         ui.log("원본 복원 완료. 헤드유닛을 재부팅해 주세요.");
+        dropCarPlayCopy(s);
         diag = a;
         original = src;
     }
