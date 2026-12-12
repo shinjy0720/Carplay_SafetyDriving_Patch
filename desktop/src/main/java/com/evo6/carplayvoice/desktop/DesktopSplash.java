@@ -29,7 +29,11 @@ final class DesktopSplash extends JWindow {
             if (in != null) f = Font.createFont(Font.TRUETYPE_FONT, in);
         } catch (Exception ignored) {}
         if (f == null) { then.run(); return; }
-        new DesktopSplash(f, then).begin();
+        try {
+            new DesktopSplash(f, then).begin();
+        } catch (Exception e) {   // 창을 못 띄우는 환경(투명 창 미지원 등)이면 부팅화면 없이 바로 본 창
+            then.run();
+        }
     }
 
     private DesktopSplash(Font base, Runnable then) {

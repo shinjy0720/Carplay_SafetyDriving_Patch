@@ -36,6 +36,7 @@ public final class SplashView extends View {
     private boolean gone;
     private Runnable onDone;
     private int barTop0, barBot0;   // 원래 상태바·아래 바 색(끝나면 되돌림)
+    private final AccelerateDecelerateInterpolator ease = new AccelerateDecelerateInterpolator();
 
     /** 부팅화면이 끝나(사라지)면 부를 일. */
     public void setOnDone(Runnable r) { onDone = r; }
@@ -72,7 +73,7 @@ public final class SplashView extends View {
         anim.addUpdateListener(a -> {
             long t = a.getCurrentPlayTime();
             float w = Math.min(1f, t / (float) WRITE_MS);
-            write = new AccelerateDecelerateInterpolator().getInterpolation(w);
+            write = ease.getInterpolation(w);
             subA = Math.max(0f, Math.min(1f, (t - WRITE_MS * 0.7f) / 450f));
             float fade = Math.max(0f, (t - WRITE_MS - HOLD_MS) / (float) FADE_MS);
             setAlpha(1f - Math.min(1f, fade));
@@ -91,6 +92,15 @@ public final class SplashView extends View {
         ViewGroup p = (ViewGroup) getParent();
         if (p != null) p.removeView(this);
         if (onDone != null) onDone.run();
+    }
+
+    /** 화면이 먼저 닫히면(액티비티 종료) 애니메이션만 멈춤 — 끝난 뒤 할 일(팝업 등)은 안 부름. */
+    @Override protected void onDetachedFromWindow() {
+        super.onDetachedFromWindow();
+        if (!gone) {
+            gone = true;
+            if (anim != null) anim.cancel();
+        }
     }
 
     private android.view.Window window() {
