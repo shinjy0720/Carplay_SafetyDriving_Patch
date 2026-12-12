@@ -146,6 +146,20 @@ public class MainActivity extends Activity implements Engine.Ui {
 
     private int dp(int v) { return (int) TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, getResources().getDisplayMetrics()); }
 
+    /** 눌렀다는 게 보이게: 누른 자리에서 물결이 퍼지고(배경을 바꿔도 남도록 앞쪽에), 진동 한 번. */
+    private void pressFx(View v, boolean dark) {
+        GradientDrawable mask = new GradientDrawable();
+        mask.setColor(0xFFFFFFFF); mask.setCornerRadius(dp(10));
+        v.setForeground(new android.graphics.drawable.RippleDrawable(
+                android.content.res.ColorStateList.valueOf(dark ? 0x40000000 : 0x55FFFFFF), null, mask));
+        v.setHapticFeedbackEnabled(true);
+    }
+    private void haptic(View v) { v.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY); }
+
+    /** 작업을 시작시킨 버튼과 원래 글자(작업이 끝나면 되돌림). */
+    private Button pressedBtn;
+    private CharSequence pressedText;
+
     private GradientDrawable round(int fill, int stroke, int radiusDp) {
         GradientDrawable g = new GradientDrawable();
         g.setColor(fill);
@@ -201,7 +215,8 @@ public class MainActivity extends Activity implements Engine.Ui {
         hdrUpd.setTextColor(TEXT); hdrUpd.setBackground(round(FIELD, LINE, 10));
         hdrUpd.setMinWidth(0); hdrUpd.setMinimumWidth(0); hdrUpd.setMinHeight(0); hdrUpd.setMinimumHeight(0);
         hdrUpd.setPadding(dp(12), dp(8), dp(12), dp(8));
-        hdrUpd.setOnClickListener(v -> { log("앱 업데이트 확인 중…"); checkAppUpdate(true); });
+        pressFx(hdrUpd, false);
+        hdrUpd.setOnClickListener(v -> { haptic(v); log("앱 업데이트 확인 중…"); checkAppUpdate(true); });
         titleRow.addView(hdrUpd);
         header.addView(titleRow);
         root.addView(header);
@@ -246,7 +261,8 @@ public class MainActivity extends Activity implements Engine.Ui {
             t.setTypeface(Typeface.DEFAULT_BOLD);
             t.setGravity(Gravity.CENTER);
             t.setPadding(dp(16), dp(9), dp(16), dp(9));
-            t.setOnClickListener(v -> showPage(idx));
+            pressFx(t, false);
+            t.setOnClickListener(v -> { haptic(v); showPage(idx); });
             LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(WRAP, WRAP);
             tlp.rightMargin = dp(6);
             tabRow.addView(t, tlp);
@@ -320,7 +336,9 @@ public class MainActivity extends Activity implements Engine.Ui {
         copy.setTypeface(Typeface.DEFAULT_BOLD);
         copy.setPadding(dp(14), dp(7), dp(14), dp(7));
         copy.setBackground(round(FIELD, LINE, 8));
+        pressFx(copy, false);
         copy.setOnClickListener(v -> {
+            haptic(v);
             ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
             cm.setPrimaryClip(ClipData.newPlainText("log", logText.toString()));
             toast("로그를 복사했습니다.");
@@ -423,7 +441,17 @@ public class MainActivity extends Activity implements Engine.Ui {
         // 가로줄 버튼 = 보조(회색), 세로 전체폭 버튼 = 주요(파랑)
         b.setTextColor(horiz ? TEXT : ONACC);
         b.setBackground(horiz ? round(FIELD, LINE, 10) : round(ACCENT, 0, 10));
-        b.setOnClickListener(l);
+        pressFx(b, false);
+        b.setOnClickListener(v -> {
+            haptic(v);
+            boolean wasBusy = busy;
+            l.onClick(v);
+            if (!wasBusy && busy && pressedBtn == null) {   // 작업이 시작됐으면 끝날 때까지 버튼 글자에 "⏳ … 중"
+                pressedBtn = (Button) v;
+                pressedText = ((Button) v).getText();
+                ((Button) v).setText("⏳ " + pressedText + " 중…");
+            }
+        });
         LinearLayout.LayoutParams lp = horiz
                 ? new LinearLayout.LayoutParams(0, dp(48), 1f)
                 : new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(50));
@@ -910,7 +938,8 @@ public class MainActivity extends Activity implements Engine.Ui {
         b.setStateListAnimator(null);
         b.setMinWidth(0); b.setMinimumWidth(0); b.setMinHeight(0); b.setMinimumHeight(0);
         b.setPadding(dp(12), dp(7), dp(12), dp(7));
-        b.setOnClickListener(v -> setChatMode(chat));
+        pressFx(b, false);
+        b.setOnClickListener(v -> { haptic(v); setChatMode(chat); });
         return b;
     }
 
@@ -953,7 +982,8 @@ public class MainActivity extends Activity implements Engine.Ui {
         tabTest.setStateListAnimator(null);
         tabTest.setMinWidth(0); tabTest.setMinimumWidth(0); tabTest.setMinHeight(0); tabTest.setMinimumHeight(0);
         tabTest.setPadding(dp(12), dp(6), dp(12), dp(6));
-        tabTest.setOnClickListener(x -> toggleTest());
+        pressFx(tabTest, false);
+        tabTest.setOnClickListener(x -> { haptic(x); toggleTest(); });
         styleTestTab();
         chips.addView(tabTest);
         v.addView(chips, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -1050,7 +1080,9 @@ public class MainActivity extends Activity implements Engine.Ui {
             b.setPadding(dp(14), dp(11), dp(14), dp(11));
             b.setMaxWidth(dp(270));
             b.setBackground(round(ACCENT, 0, 14));
+            pressFx(b, false);
             b.setOnClickListener(v -> {
+                haptic(v);
                 if (choicesRow == box) { chatArea.removeView(box); choicesRow = null; }
                 addBubble(c.label, false);
                 c.act.run();
@@ -1248,6 +1280,7 @@ public class MainActivity extends Activity implements Engine.Ui {
             final boolean dc = disconnected || !engine.connected();
             main.post(() -> {
                 busy = false;
+                if (pressedBtn != null) { pressedBtn.setText(pressedText); pressedBtn = null; pressedText = null; }
                 setActionsEnabled(true);
                 getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
                 startKeepAlive(false);
