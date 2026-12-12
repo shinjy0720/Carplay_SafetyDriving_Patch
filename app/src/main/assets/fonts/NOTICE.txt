@@ -1,0 +1,2 @@
+Yellowtail — Font Diner (Astigmatic). Apache License 2.0 (Yellowtail-LICENSE.txt).
+Source: https://github.com/google/fonts/tree/main/apache/yellowtail

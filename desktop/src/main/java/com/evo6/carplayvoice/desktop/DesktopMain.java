@@ -71,7 +71,8 @@ public class DesktopMain implements Engine.Ui {
     private final java.util.List<JButton> modeBtns = new java.util.ArrayList<>();
 
     public static void main(String[] args) {
-        SwingUtilities.invokeLater(() -> new DesktopMain().build());
+        // 부팅화면(어두운 남색 배경 + 빨간 Musthav 붓글씨가 써짐) 뒤에 본 창
+        SwingUtilities.invokeLater(() -> DesktopSplash.show(() -> new DesktopMain().build()));
     }
 
     private static String UI_FONT;

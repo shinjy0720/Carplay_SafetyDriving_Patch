@@ -106,8 +106,19 @@ public class MainActivity extends Activity implements Engine.Ui {
         log("MINI 카플레이 안심주행 패치 v" + BuildConfig.VERSION_NAME + " 시작");
         log("백업 폴더: " + dir.getAbsolutePath());
         checkAppUpdate(false);
-        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 1);
+        Runnable askNotify = () -> {
+            if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 1);
+            }
+        };
+        if (b == null) {   // 부팅화면(앱과 같은 어두운 남색 + 빨간 Musthav 붓글씨가 써짐) — 화면 회전 등으로 다시 만들 때는 생략
+            SplashView splash = new SplashView(this);
+            splash.setOnDone(askNotify);   // 알림 권한 묻는 창은 부팅화면이 끝난 뒤에
+            addContentView(splash, new android.view.ViewGroup.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                    android.view.ViewGroup.LayoutParams.MATCH_PARENT));
+            splash.start();
+        } else {
+            askNotify.run();
         }
     }
 
