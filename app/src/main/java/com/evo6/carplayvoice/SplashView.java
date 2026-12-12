@@ -61,10 +61,10 @@ public final class SplashView extends View {
     /** 액티비티 화면 위에 덮고 시작. */
     public void start() {
         // 부팅화면 동안 위 상태바·아래 내비게이션 바를 배경 위·아래 색에 맞춰 이음(사라질 때 원래 색으로 같이 바뀜)
-        android.view.Window w = window();
-        if (w != null) {
-            barTop0 = w.getStatusBarColor(); barBot0 = w.getNavigationBarColor();
-            w.setStatusBarColor(TOP); w.setNavigationBarColor(BOT);
+        android.view.Window win = window();
+        if (win != null) {
+            barTop0 = win.getStatusBarColor(); barBot0 = win.getNavigationBarColor();
+            win.setStatusBarColor(TOP); win.setNavigationBarColor(BOT);
         }
         anim = ValueAnimator.ofFloat(0f, 1f);
         anim.setDuration(WRITE_MS + HOLD_MS + FADE_MS);
