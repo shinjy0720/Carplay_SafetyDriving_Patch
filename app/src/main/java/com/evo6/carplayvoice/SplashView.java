@@ -23,6 +23,7 @@ import android.view.animation.AccelerateDecelerateInterpolator;
 public final class SplashView extends View {
     private static final String WORD = "Musthav";
     private static final int RED = 0xFFE81C2E;
+    private static final int TOP = 0xFF1A2231, BOT = 0xFF080C14;   // 배경 위·아래 색(상태바·아래 바도 이 색으로 이어 붙임)
     private static final long WRITE_MS = 1300, HOLD_MS = 600, FADE_MS = 350;
 
     private final Paint bg = new Paint(), text = new Paint(Paint.ANTI_ALIAS_FLAG), glow = new Paint(Paint.ANTI_ALIAS_FLAG),
@@ -34,6 +35,7 @@ public final class SplashView extends View {
     private ValueAnimator anim;
     private boolean gone;
     private Runnable onDone;
+    private int barTop0, barBot0;   // 원래 상태바·아래 바 색(끝나면 되돌림)
 
     /** 부팅화면이 끝나(사라지)면 부를 일. */
     public void setOnDone(Runnable r) { onDone = r; }
@@ -58,6 +60,12 @@ public final class SplashView extends View {
 
     /** 액티비티 화면 위에 덮고 시작. */
     public void start() {
+        // 부팅화면 동안 위 상태바·아래 내비게이션 바를 배경 위·아래 색에 맞춰 이음(사라질 때 원래 색으로 같이 바뀜)
+        android.view.Window w = window();
+        if (w != null) {
+            barTop0 = w.getStatusBarColor(); barBot0 = w.getNavigationBarColor();
+            w.setStatusBarColor(TOP); w.setNavigationBarColor(BOT);
+        }
         anim = ValueAnimator.ofFloat(0f, 1f);
         anim.setDuration(WRITE_MS + HOLD_MS + FADE_MS);
         anim.setInterpolator(null);
@@ -68,6 +76,7 @@ public final class SplashView extends View {
             subA = Math.max(0f, Math.min(1f, (t - WRITE_MS * 0.7f) / 450f));
             float fade = Math.max(0f, (t - WRITE_MS - HOLD_MS) / (float) FADE_MS);
             setAlpha(1f - Math.min(1f, fade));
+            if (fade > 0f) bars(Math.min(1f, fade));
             invalidate();
             if (t >= WRITE_MS + HOLD_MS + FADE_MS) finish();
         });
@@ -78,13 +87,27 @@ public final class SplashView extends View {
         if (gone) return;
         gone = true;
         if (anim != null) anim.cancel();
+        bars(1f);
         ViewGroup p = (ViewGroup) getParent();
         if (p != null) p.removeView(this);
         if (onDone != null) onDone.run();
     }
 
+    private android.view.Window window() {
+        return getContext() instanceof android.app.Activity ? ((android.app.Activity) getContext()).getWindow() : null;
+    }
+
+    /** 바 색: 0 = 부팅화면 색, 1 = 원래 색. */
+    private void bars(float f) {
+        android.view.Window w = window();
+        if (w == null) return;
+        android.animation.ArgbEvaluator e = new android.animation.ArgbEvaluator();
+        w.setStatusBarColor((Integer) e.evaluate(f, TOP, barTop0));
+        w.setNavigationBarColor((Integer) e.evaluate(f, BOT, barBot0));
+    }
+
     @Override protected void onSizeChanged(int w, int h, int ow, int oh) {
-        bg.setShader(new LinearGradient(0, 0, 0, h, 0xFF1A2231, 0xFF080C14, Shader.TileMode.CLAMP));
+        bg.setShader(new LinearGradient(0, 0, 0, h, TOP, BOT, Shader.TileMode.CLAMP));
         // 글씨 크기: 화면 폭의 78% 에 맞춤
         float size = h;
         text.setTextSize(size);
