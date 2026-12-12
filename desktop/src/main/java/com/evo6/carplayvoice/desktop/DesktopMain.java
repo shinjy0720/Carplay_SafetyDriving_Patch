@@ -71,7 +71,8 @@ public class DesktopMain implements Engine.Ui {
     private final java.util.List<JButton> modeBtns = new java.util.ArrayList<>();
 
     public static void main(String[] args) {
-        SwingUtilities.invokeLater(() -> new DesktopMain().build());
+        // 부팅화면(어두운 남색 배경 + 빨간 Musthav 붓글씨가 써짐) 뒤에 본 창
+        SwingUtilities.invokeLater(() -> DesktopSplash.show(() -> new DesktopMain().build()));
     }
 
     private static String UI_FONT;
@@ -405,11 +406,26 @@ public class DesktopMain implements Engine.Ui {
         b.setBorder(new EmptyBorder(11, 14, 11, 14));
         b.setAlignmentX(Component.LEFT_ALIGNMENT);
         b.setMaximumSize(new Dimension(Integer.MAX_VALUE, 44));
-        b.addActionListener(e -> onClick.run());
+        b.addActionListener(e -> clicked(b, onClick));
         c.add(b);
         c.add(Box.createVerticalStrut(8));
         actions.add(b);
         return b;
+    }
+
+    /** 작업을 시작시킨 버튼과 원래 글자(작업이 끝나면 되돌림). */
+    private JButton pressedBtn;
+    private String pressedText;
+
+    /** 버튼 동작 + 작업이 시작됐으면 끝날 때까지 버튼 글자에 "⏳ … 중". */
+    private void clicked(JButton b, Runnable onClick) {
+        boolean wasBusy = busy;
+        onClick.run();
+        if (!wasBusy && busy && pressedBtn == null) {
+            pressedBtn = b;
+            pressedText = b.getText();
+            b.setText("⏳ " + pressedText + " 중…");
+        }
     }
 
     private JPanel btnRow(JPanel c) {
@@ -425,7 +441,7 @@ public class DesktopMain implements Engine.Ui {
     private JButton rowBtn(JPanel row, String label, Runnable onClick) {
         JButton b = pill(label, FIELD, 13.5f);
         b.setBorder(new EmptyBorder(10, 12, 10, 12));
-        b.addActionListener(e -> onClick.run());
+        b.addActionListener(e -> clicked(b, onClick));
         row.add(b);
         actions.add(b);
         return b;
@@ -1202,6 +1218,7 @@ public class DesktopMain implements Engine.Ui {
             final boolean dc = !engine.connected();
             SwingUtilities.invokeLater(() -> {
                 busy = false;
+                if (pressedBtn != null) { pressedBtn.setText(pressedText); pressedBtn = null; pressedText = null; }
                 setActionsEnabled(true);
                 progLabel.setText(f == null ? name + " 완료" : name + " 중단");
                 if (dc) setConnected(false);

@@ -41,6 +41,7 @@ jobs:
             app/src/main/java/com/evo6/carplayvoice/core/AppUpdate.java \
             app/src/main/java/com/evo6/carplayvoice/SshKeys.java \
             desktop/src/main/java/com/evo6/carplayvoice/desktop/DesktopNet.java \
+            desktop/src/main/java/com/evo6/carplayvoice/desktop/DesktopSplash.java \
             desktop/src/main/java/com/evo6/carplayvoice/desktop/DesktopMain.java
 
       - name: Bundle MaruBuri font (OFL-1.1, Naver)
@@ -56,6 +57,12 @@ jobs:
           License: https://openfontlicense.org/  ·  Source: https://www.npmjs.com/package/@kfonts/maruburi
           TXT
           ls -la build/classes/fonts
+
+      - name: Bundle splash font (Yellowtail, Apache-2.0)
+        shell: bash
+        run: |
+          mkdir -p build/classes/fonts
+          cp app/src/main/assets/fonts/Yellowtail-Regular.ttf app/src/main/assets/fonts/Yellowtail-LICENSE.txt build/classes/fonts/
 
       - name: Bundle app window icons
         shell: bash
