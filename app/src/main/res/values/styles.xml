@@ -3,5 +3,8 @@
     <!-- 앱이 뜨는 동안(부팅화면 전) 흰 화면 대신 앱·부팅화면과 같은 어두운 남색 -->
     <style name="AppTheme" parent="@android:style/Theme.Material.NoActionBar">
         <item name="android:windowBackground">@color/splash_bg</item>
+        <!-- 위 상태바·아래 내비게이션 바도 앱 배경과 같은 색 -->
+        <item name="android:statusBarColor">@color/splash_bg</item>
+        <item name="android:navigationBarColor">@color/splash_bg</item>
     </style>
 </resources>
