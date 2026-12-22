@@ -1,3 +1,5 @@
+**한국어** · [English](README.en.md)
+
 # MINI 카플레이 안심주행 패치 (CarPlay 안내음 패처)
 
 BMW NBT EVO ID6 헤드유닛에서 **목적지 없이 CarPlay 내비를 쓸 때(안심주행) 안내음이 나오지 않는 문제**를, `Connectivity` 실행 파일의 명령어 하나(4바이트)를 바꿔 해결하는 Android 앱입니다. 휴대폰에서 헤드유닛에 SSH로 접속해 진단 → 백업 → 패치 → 검증 → 교체 → 재부팅까지 진행하고, 원본 복원도 할 수 있습니다.
@@ -19,39 +21,15 @@ BMW NBT EVO ID6 헤드유닛에서 **목적지 없이 CarPlay 내비를 쓸 때(
 - 이 프로젝트: [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/). 비상업적 용도로만 쓸 수 있고, 출처를 표기해야 하며, 고친 버전도 같은 조건으로 공유해야 합니다.
 - SSH 라이브러리: [mwiede/jsch](https://github.com/mwiede/jsch) (BSD 계열 라이선스)
 
-## GitHub로 APK 만들기 (PC에 개발 도구 필요 없음)
+## 받기
 
-저장소에 소스를 올리면 GitHub Actions가 APK를 자동으로 빌드합니다.
+[Releases](https://github.com/shinjy0720/Carplay_SafetyDriving_Patch/releases) 에서
 
-1. GitHub에서 **New repository**로 새 저장소를 만듭니다(Public/Private 모두 가능).
-2. 이 폴더의 파일을 **전부** 올립니다. 웹에서 올릴 때는 저장소 화면의 **Add file → Upload files**에 폴더 안 내용을 끌어다 놓고 **Commit changes**.
-   - `.github` 폴더는 숨김 폴더라 빠지기 쉽습니다. 업로드 후 저장소에 `.github/workflows/build.yml`이 보이는지 확인하세요. 없으면 **Actions** 탭 → **set up a workflow yourself** → 파일 이름을 `build.yml`로 하고 이 폴더의 `.github/workflows/build.yml` 내용을 붙여넣어 커밋하면 됩니다.
-   - Git을 쓴다면: `git init && git add . && git commit -m init && git branch -M main && git remote add origin <저장소 주소> && git push -u origin main`
-3. **Actions** 탭에서 *Build APK*가 실행됩니다(3~6분). 초록 체크가 뜨면 그 실행을 눌러 맨 아래 **Artifacts**의 `CarPlayVoicePatcher-apk`를 받습니다. zip 안에 APK와 SHA-256 파일이 있습니다(Artifacts는 90일 뒤 지워짐).
-4. 휴대폰에서 APK를 열어 설치합니다. 처음이면 "출처를 알 수 없는 앱 설치"를 허용해야 합니다.
-5. **다른 분들께 배포하려면** 저장소의 **Releases → Draft a new release**에서 태그를 `v1.0.0`처럼 `v`로 시작하게 만들어 게시하세요. 빌드가 끝나면 APK가 릴리스에 자동으로 첨부되어 고정 링크로 받을 수 있습니다.
+- **Android**: `app-android-v3.1.…` 의 APK. 처음이면 "출처를 알 수 없는 앱 설치"를 허용해야 합니다.
+- **PC(Windows)**: `app-pc-v3.1.…` 의 zip — 쓰기 가능한 폴더에 풀고 exe 실행.
 
-빌드가 실패하면 Actions 실행 화면의 빨간 단계를 눌러 오류 전문을 확인하세요.
-
-### 서명 키 설정 (배포한다면 권장)
-
-키를 설정하지 않으면 빌드마다 임시 디버그 키로 서명됩니다. 이 경우 새 버전을 설치할 때 기존 앱을 지워야 하고(앱 폴더 백업도 함께 지워짐), 사용자가 누가 만든 APK인지 구분할 수 없습니다. 한 번 만들어 두면 계속 같은 키로 서명됩니다.
-
-```bash
-keytool -genkeypair -v -keystore release.jks -alias carplay -keyalg RSA -keysize 2048 -validity 10000
-base64 -w0 release.jks > release.jks.b64     # macOS: base64 -i release.jks -o release.jks.b64
-```
-
-저장소 **Settings → Secrets and variables → Actions → New repository secret**에 네 개를 넣습니다.
-
-| 이름 | 값 |
-| --- | --- |
-| `SIGNING_KEYSTORE_BASE64` | `release.jks.b64` 파일 내용 |
-| `SIGNING_STORE_PASSWORD` | 키스토어 비밀번호 |
-| `SIGNING_KEY_ALIAS` | `carplay` (위에서 정한 별칭) |
-| `SIGNING_KEY_PASSWORD` | 키 비밀번호 |
-
-`release.jks`는 저장소에 올리지 말고 안전한 곳에 보관하세요. 잃어버리면 같은 앱으로 업데이트할 수 없습니다.
+한 번 설치하면 다음 버전은 앱이 알려 줍니다(아래 "앱 자동 업데이트").
+[MINI Custom App Installer](https://github.com/shinjy0720/MINI-Custom-App-Installer) 의 NBT Evo 'CarPlay 안심주행' 에도 같은 패치가 들어 있습니다.
 
 ## 사용법
 
@@ -94,12 +72,19 @@ app/src/main/java/com/evo6/carplayvoice/
   NetTools.java        유선/Wi-Fi 네트워크 선택, 호스트 검색
   MainActivity.java    화면
   KeepAliveService.java 작업 중 절전 방지
-.github/workflows/build.yml  APK 자동 빌드
+desktop/                      Windows PC 프로그램 (desktop/README.md)
+.github/workflows/build.yml   APK 빌드·릴리스 (PR 이면 빌드만)
+.github/workflows/desktop.yml PC 빌드·릴리스
 ```
+
+### 직접 빌드할 때
+
+- 서명 키를 저장소 Secrets(`SIGNING_KEYSTORE_BASE64`, `SIGNING_STORE_PASSWORD`, `SIGNING_KEY_ALIAS`, `SIGNING_KEY_PASSWORD`)에 넣으면 매번 같은 키로 서명됩니다. 키가 없으면 임시 디버그 키라 업데이트 설치가 안 되고 릴리스도 올리지 않습니다.
+- 키 만들기: `keytool -genkeypair -v -keystore release.jks -alias carplay -keyalg RSA -keysize 2048 -validity 10000` 후 `base64 -w0 release.jks`. `release.jks` 는 레포에 올리지 말고 보관하세요.
 
 ## 앱 자동 업데이트
 
-main 에 올릴 때마다 워크플로가 공개 릴리스로 발행합니다 — Android `app-android-v1.0.<번호>`(APK, 고정 서명 키일 때만), PC `app-pc-v1.0.<번호>`(Windows zip). 각각 최신 3개만 남깁니다. 공개 릴리스라 **로그인 없이** 받습니다.
+main 에 올릴 때마다 워크플로가 공개 릴리스로 발행합니다 — Android `app-android-v3.1.<번호>-<빌드>`(APK, 고정 서명 키일 때만), PC `app-pc-v3.1.<번호>-<빌드>`(Windows zip). 각각 최신 3개만 남깁니다. 공개 릴리스라 **로그인 없이** 받습니다.
 
 - **Android**: 앱을 열면 새 버전을 확인해 맨 위에 "지금 업데이트"가 뜹니다. 누르면 APK 를 받아 SHA-256 으로 검증하고, 이 앱의 더 높은 버전인지(패키지 이름·버전 코드) 확인한 뒤 안드로이드 설치 화면으로 넘깁니다. 처음 한 번은 이 앱의 "출처를 알 수 없는 앱 설치" 허용이 필요합니다. "↺ 복원·도구" 탭에서 직접 확인할 수도 있습니다.
 - **PC**: 프로그램을 열면 확인해 "지금 업데이트"가 뜹니다. 누르면 zip 을 받아 검증·압축 해제하고, 프로그램이 닫히면 배치 파일이 새 파일로 덮어쓴 뒤 다시 실행합니다. 설치된 exe 로 실행할 때만 동작합니다(쓰기 가능한 폴더에 풀어 두세요).
