@@ -29,7 +29,7 @@ From [Releases](https://github.com/shinjy0720/Carplay_SafetyDriving_Patch/releas
 - **PC (Windows)**: the zip in `app-pc-v3.1.…` — unpack it into a writable folder and run the exe.
 
 Once installed, the app tells you about the next version (see "App updates" below).
-The same patch is also in the [MINI Custom App Installer](https://github.com/shinjy0720/MINI-Custom-App-Installer) (NBT Evo, 'CarPlay safe driving').
+The same patch is also in the [MINI Custom App Installer](https://github.com/shinjy0720/MINI_Custom_Installer) (NBT Evo, 'CarPlay safe driving').
 The app's screens are in Korean.
 
 ## How to use
