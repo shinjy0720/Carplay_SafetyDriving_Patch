@@ -29,7 +29,7 @@ BMW NBT EVO ID6 헤드유닛에서 **목적지 없이 CarPlay 내비를 쓸 때(
 - **PC(Windows)**: `app-pc-v3.1.…` 의 zip — 쓰기 가능한 폴더에 풀고 exe 실행.
 
 한 번 설치하면 다음 버전은 앱이 알려 줍니다(아래 "앱 자동 업데이트").
-[MINI Custom App Installer](https://github.com/shinjy0720/MINI-Custom-App-Installer) 의 NBT Evo 'CarPlay 안심주행' 에도 같은 패치가 들어 있습니다.
+[MINI Custom App Installer](https://github.com/shinjy0720/MINI_Custom_Installer) 의 NBT Evo 'CarPlay 안심주행' 에도 같은 패치가 들어 있습니다.
 
 ## 사용법
 
