@@ -156,20 +156,17 @@ public final class HuShell {
             // 파이프(head/grep/tr) 없이 명령을 하나씩 돌리고 stdout+stderr+종료코드를 모두 남긴다(자르기·거르기는 여기서).
             // 2027-01 실차: 파이프를 쓴 진단은 echo 외엔 전부 빈 출력이었다(PATH 에 head/grep/tr 이 없을 수 있음).
             String[][] probes = {
-                    {"env", "echo PATH=$PATH; echo SHELL=$SHELL; echo node=$(uname -n); echo hu_date=$(date)"},
+                    {"env", "echo PATH=$PATH; echo node=$(uname -n); : > /dev/shmem/.cpvp_t; ls -l /dev/shmem/.cpvp_t; rm -f /dev/shmem/.cpvp_t"},
                     {"ls LIVE", "ls -l " + q(path) + "; echo rc=$?"},
-                    {"/bin/ls LIVE", "/bin/ls -l " + q(path) + "; echo rc=$?"},
-                    {"opt", "ls /opt; echo rc=$?"},
-                    {"opt/conn", "ls -l /opt/conn; echo rc=$?"},
-                    {"opt/conn/bin", "ls -l /opt/conn/bin; echo rc=$?"},
                     {"bin 최근변경", "ls -lt /opt/conn/bin; echo rc=$?"},
                     {"conn 최근변경", "ls -lt /opt/conn; echo rc=$?"},
-                    {"fs", "ls /fs; echo rc=$?"},
                     {"디스크 원본", "ls -l /fs/sda0/opt/conn/bin/Connectivity*; echo rc=$?"},
                     {"고급설정 래퍼", "ls -l /var/opt/hmi/data/rw/carplaymenu/Connectivity /var/opt/hmi/data/rw/carplaymenu/bin/Connectivity /fs/sda1/opt/hmi/data/ID5/carplaymenu/bin/Connectivity; echo rc=$?"},
-                    {"which", "which ls head grep sed dd cat; echo rc=$?"},
             };
-            for (String[] p : probes) {
+            for (String nd : new String[]{"hu-omap", "hu-jacinto"})
+            for (int pi = 0; pi < (nd.equals("hu-omap") ? probes.length : 2); pi++) {   // jacinto 는 노드·파일 유무만
+                String[] p0 = probes[pi];
+                String[] p = { nd + " " + p0[0], "on -f " + nd + " /bin/sh -c " + q(p0[1]) };
                 try {
                     Result r = raw(p[1]);
                     String all = (Patch.latin1(r.out) + "\n" + (r.err == null ? "" : r.err)).trim();
@@ -183,7 +180,7 @@ public final class HuShell {
                 } catch (Exception e) { log.accept("  [" + host + "] " + p[0] + ": 실패 " + e.getMessage()); }
             }
             try {
-                Result r = raw("pidin arg");
+                Result r = raw("on -f hu-omap pidin arg");
                 int n = 0;
                 for (String ln : Patch.latin1(r.out).split("\n"))
                     if (ln.toLowerCase(java.util.Locale.ROOT).contains("onnectiv") && ++n <= 5) log.accept("  [" + host + "] proc: " + ln.trim());
