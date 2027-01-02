@@ -638,15 +638,15 @@ public class DesktopMain implements Engine.Ui {
                 try { s = HuShell.connect(cand, pt, u, pw, keys.load(), sf, mode == DesktopNet.MODE_WIRELESS ? 20000 : 15000); }
                 catch (Exception e) { log(cand + " — 로그인 실패: " + e.getMessage()); sawSsh = true; continue; }
                 sawSsh = true;
-                if (s.exists(Patch.LIVE)) {
-                    log(cand + " — Connectivity 확인. 이 노드로 연결합니다.");
+                if (s.locate(Patch.LIVE, m -> log(m))) {
+                    log(cand + " — Connectivity 확인" + (s.node().isEmpty() ? "" : " (" + s.node() + ")") + ". 이 노드로 연결합니다.");
                     engine.attach(s);
                     final String fc = cand;
                     SwingUtilities.invokeLater(() -> { setConnected(true); host.setText(fc); savePrefs(); showPage(1); });
                     log("연결 완료 — '진단'을 누르세요.");
                     return;
                 }
-                log(cand + " — Connectivity 없음(omap 노드 아님).");
+                log(cand + " — Connectivity 없음(이 노드·hu-jacinto·hu-omap 모두).");
                 s.close();
             }
             throw new Engine.Abort(sawSsh ? "SSH 노드는 찾았지만 Connectivity 노드를 찾지 못했습니다. 계정·비밀번호를 확인해 주세요."

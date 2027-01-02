@@ -799,14 +799,14 @@ public class MainActivity extends Activity implements Engine.Ui {
                     continue;
                 }
                 sawSsh = true;
-                if (s.exists(Patch.LIVE)) {
-                    log(c + " — Connectivity 파일 확인. 이 노드로 연결합니다.");
+                if (s.locate(Patch.LIVE, m -> log(m))) {
+                    log(c + " — Connectivity 파일 확인" + (s.node().isEmpty() ? "" : " (" + s.node() + ")") + ". 이 노드로 연결합니다.");
                     engine.attach(s);
                     main.post(() -> { setConnected(true); host.setText(c); savePrefs(); showPage(1); });
                     log("연결 완료 — '진단'을 누르세요.");
                     return;
                 }
-                log(c + " — Connectivity 없음(omap 노드 아님).");
+                log(c + " — Connectivity 없음(이 노드·hu-jacinto·hu-omap 모두).");
                 s.close();
             }
             throw new Engine.Abort(sawSsh ? "SSH 노드는 찾았지만 Connectivity 파일이 있는 노드를 찾지 못했습니다. 계정·비밀번호가 맞는지, 고른 기기가 헤드유닛이 맞는지 확인해 주세요."

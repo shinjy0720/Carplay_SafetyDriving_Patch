@@ -104,7 +104,49 @@ public final class HuShell {
      * @param idleTimeoutMs 이 시간 동안 아무 데이터도 오가지 않으면 실패
      */
     public Result exec(String cmd, byte[] stdin, Progress prog, long expectOut, long idleTimeoutMs) throws IOException {
-        return be.run(cmd, stdin, prog, expectOut, idleTimeoutMs);
+        return be.run(wrap(cmd), stdin, prog, expectOut, idleTimeoutMs);
+    }
+
+    // ------------------------------------------------------------------ 대상 노드
+    // 대부분 차는 SSH 가 붙은 노드에 /opt/conn/bin/Connectivity 가 바로 보인다. 그런데 SSH 노드와 Connectivity 노드가
+    // 다른 차가 있어(2027-01 실차: .99/.119 둘 다 로그인은 되는데 파일이 안 보임), 그때는 "on -f <노드>" 로 넘어가
+    // 모든 명령을 그 노드에서 돌린다. 이미 "on -f" 로 시작하는 명령(재부팅 등)은 그대로 둔다.
+
+    private volatile String node = "";
+
+    /** 명령을 돌릴 노드("" = SSH 가 붙은 노드). */
+    public String node() { return node; }
+
+    private String wrap(String cmd) {
+        String n = node;
+        if (n.isEmpty() || cmd.startsWith("on -f ")) return cmd;
+        return "on -f " + n + " /bin/sh -c " + q(cmd);
+    }
+
+    /** 감싸지 않고 SSH 가 붙은 노드에서 그대로 실행. */
+    private Result raw(String cmd) throws IOException { return be.run(cmd, null, null, 0, 30000); }
+
+    /**
+     * path 가 보이는 노드를 찾는다: 지금 노드 → hu-jacinto → hu-omap. 찾으면 그 노드를 대상으로 정하고 true.
+     * 못 찾으면 노드 정보(uname, /opt/conn/bin, /net)를 log 로 남기고 false.
+     */
+    public boolean locate(String path, java.util.function.Consumer<String> log) throws IOException {
+        node = "";
+        if (raw("ls " + q(path) + " >/dev/null 2>&1").ok()) return true;
+        for (String n : new String[]{"hu-jacinto", "hu-omap"}) {
+            if (raw("on -f " + n + " ls " + q(path) + " >/dev/null 2>&1").ok()) {
+                node = n;
+                if (log != null) log.accept(host + " — 이 노드엔 없고 " + n + " 에 있음 → 이후 명령은 " + n + " 에서 실행");
+                return true;
+            }
+        }
+        if (log != null) {
+            try {
+                Result r = raw("echo node=$(uname -n); ls -l /opt/conn/bin 2>&1 | head -n 6; echo net:; ls /net 2>&1 | head -n 10");
+                for (String ln : Patch.latin1(r.out).split("\n")) if (!ln.trim().isEmpty()) log.accept("  [" + host + "] " + ln.trim());
+            } catch (Exception ignored) {}
+        }
+        return false;
     }
 
     private static final class JschBackend implements Backend {
