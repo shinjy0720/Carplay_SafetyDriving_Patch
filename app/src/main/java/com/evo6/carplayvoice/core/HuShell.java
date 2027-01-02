@@ -156,12 +156,14 @@ public final class HuShell {
             // 파이프(head/grep/tr) 없이 명령을 하나씩 돌리고 stdout+stderr+종료코드를 모두 남긴다(자르기·거르기는 여기서).
             // 2027-01 실차: 파이프를 쓴 진단은 echo 외엔 전부 빈 출력이었다(PATH 에 head/grep/tr 이 없을 수 있음).
             String[][] probes = {
-                    {"env", "echo PATH=$PATH; echo SHELL=$SHELL; echo node=$(uname -n)"},
+                    {"env", "echo PATH=$PATH; echo SHELL=$SHELL; echo node=$(uname -n); echo hu_date=$(date)"},
                     {"ls LIVE", "ls -l " + q(path) + "; echo rc=$?"},
                     {"/bin/ls LIVE", "/bin/ls -l " + q(path) + "; echo rc=$?"},
                     {"opt", "ls /opt; echo rc=$?"},
                     {"opt/conn", "ls -l /opt/conn; echo rc=$?"},
                     {"opt/conn/bin", "ls -l /opt/conn/bin; echo rc=$?"},
+                    {"bin 최근변경", "ls -lt /opt/conn/bin; echo rc=$?"},
+                    {"conn 최근변경", "ls -lt /opt/conn; echo rc=$?"},
                     {"fs", "ls /fs; echo rc=$?"},
                     {"which", "which ls head grep sed dd cat; echo rc=$?"},
             };
