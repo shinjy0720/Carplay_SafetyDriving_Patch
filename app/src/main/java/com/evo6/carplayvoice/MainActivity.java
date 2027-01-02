@@ -799,7 +799,7 @@ public class MainActivity extends Activity implements Engine.Ui {
                     continue;
                 }
                 sawSsh = true;
-                if (s.locate(Patch.LIVE, m -> log(m))) {
+                if (s.locate(Patch.LIVE, msg -> log(msg))) {
                     log(c + " — Connectivity 파일 확인" + (s.node().isEmpty() ? "" : " (" + s.node() + ")") + ". 이 노드로 연결합니다.");
                     engine.attach(s);
                     main.post(() -> { setConnected(true); host.setText(c); savePrefs(); showPage(1); });

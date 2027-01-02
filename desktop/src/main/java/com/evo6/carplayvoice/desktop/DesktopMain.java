@@ -638,7 +638,7 @@ public class DesktopMain implements Engine.Ui {
                 try { s = HuShell.connect(cand, pt, u, pw, keys.load(), sf, mode == DesktopNet.MODE_WIRELESS ? 20000 : 15000); }
                 catch (Exception e) { log(cand + " — 로그인 실패: " + e.getMessage()); sawSsh = true; continue; }
                 sawSsh = true;
-                if (s.locate(Patch.LIVE, m -> log(m))) {
+                if (s.locate(Patch.LIVE, msg -> log(msg))) {
                     log(cand + " — Connectivity 확인" + (s.node().isEmpty() ? "" : " (" + s.node() + ")") + ". 이 노드로 연결합니다.");
                     engine.attach(s);
                     final String fc = cand;
