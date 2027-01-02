@@ -430,7 +430,15 @@ public final class Engine {
         HuShell s = need();
         ui.step("복원 파일 검증");
         Analysis a = Patch.analyze(src);
-        if (a.state != State.ORIGINAL) throw new Abort("선택한 파일은 원본 패턴이 아닙니다(패치본이거나 다른 파일입니다).");
+        if (a.state != State.ORIGINAL) {
+            // 현재 Connectivity 가 아예 없는 차(지워짐)는, 알려진 원본 서명이 아니어도 올바른 실행파일이면 확인 후 복원을 허용한다.
+            boolean liveMissing = s.size(LIVE) < 0;
+            if (!liveMissing || !Patch.isArmElf32(src))
+                throw new Abort("선택한 파일은 원본 패턴이 아닙니다(패치본이거나 다른 파일입니다).");
+            if (!ui.confirm(String.format("현재 차에 Connectivity 실행파일이 없습니다.\n선택한 파일은 실행파일 형식은 맞지만 알려진 원본 서명과 일치하지 않습니다(상태: %s).\n\n"
+                    + "반드시 '이 차'에서 받은 백업일 때만 진행하세요. 다른 차·다른 펌웨어 파일이면 카플레이나 부팅에 문제가 생길 수 있습니다.\n\n진행할까요?", a.state)))
+                throw new Abort("복원을 취소했습니다.");
+        }
         if (!checkAgainstLive(s, src, a)) return;
         if (!ui.confirm(String.format("이 파일로 복원합니다.\n%s\n%,d 바이트 · %s…\n\n진행할까요?", name, src.length, a.sha256.substring(0, 16))))
             throw new Abort("복원을 취소했습니다.");

@@ -647,6 +647,14 @@ public class DesktopMain implements Engine.Ui {
                     return;
                 }
                 log(cand + " — Connectivity 없음(이 노드·hu-jacinto·hu-omap 모두).");
+                if (s.locateDir("/opt/conn/bin")) {
+                    log(cand + " — /opt/conn/bin 폴더는 있음" + (s.node().isEmpty() ? "" : " (" + s.node() + ")") + " → 복원 전용으로 연결합니다.");
+                    log("⚠ Connectivity 실행파일이 없습니다(폴더만 있음). 카플레이·블루투스가 안 될 수 있습니다. 패치는 할 수 없고, '↺ 복원·도구'에서 원본 파일로 복원만 가능합니다. 반드시 이 차에서 받은 백업 파일을 쓰세요.");
+                    engine.attach(s);
+                    final String fc2 = cand;
+                    SwingUtilities.invokeLater(() -> { setConnected(true); host.setText(fc2); savePrefs(); showPage(4); });
+                    return;
+                }
                 s.close();
             }
             throw new Engine.Abort(sawSsh ? "SSH 노드는 찾았지만 Connectivity 노드를 찾지 못했습니다. 계정·비밀번호를 확인해 주세요."

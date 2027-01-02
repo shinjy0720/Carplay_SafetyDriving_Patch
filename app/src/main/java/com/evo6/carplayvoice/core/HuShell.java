@@ -127,6 +127,18 @@ public final class HuShell {
     private Result raw(String cmd) throws IOException { return be.run(cmd, null, null, 0, 30000); }
 
     /**
+     * 폴더 dir 이 있는 노드를 찾아 대상 노드로 정한다(지금 노드 → hu-jacinto → hu-omap). 실행파일이 지워진 차에서
+     * 복원만이라도 할 수 있게 접속하기 위함.
+     */
+    public boolean locateDir(String dir) throws IOException {
+        node = "";
+        if (raw("ls -d " + q(dir) + " >/dev/null 2>&1").ok()) return true;
+        for (String n : new String[]{"hu-jacinto", "hu-omap"})
+            if (raw("on -f " + n + " ls -d " + q(dir) + " >/dev/null 2>&1").ok()) { node = n; return true; }
+        return false;
+    }
+
+    /**
      * path 가 보이는 노드를 찾는다: 지금 노드 → hu-jacinto → hu-omap. 찾으면 그 노드를 대상으로 정하고 true.
      * 못 찾으면 노드 정보(uname, /opt/conn/bin, /net)를 log 로 남기고 false.
      */
