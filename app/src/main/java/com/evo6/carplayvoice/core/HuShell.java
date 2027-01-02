@@ -142,7 +142,11 @@ public final class HuShell {
         }
         if (log != null) {
             try {
-                Result r = raw("echo node=$(uname -n); ls -l /opt/conn/bin 2>&1 | head -n 6; echo net:; ls /net 2>&1 | head -n 10");
+                // 경로가 다른 차를 위해: 실행 중인 Connectivity 의 실제 경로(pidin arg), /opt·/opt/conn·/fs 구조를 남긴다.
+                Result r = raw("echo node=$(uname -n); echo '--proc:'; pidin arg 2>&1 | grep -i connectiv | head -n 5;"
+                        + " echo '--opt:'; ls /opt 2>&1 | tr '\\n' ' '; echo; echo '--conn:'; ls -l /opt/conn 2>&1 | head -n 8;"
+                        + " echo '--bin:'; ls -l /opt/conn/bin 2>&1 | head -n 8; echo '--fs:'; ls /fs 2>&1 | tr '\\n' ' '; echo;"
+                        + " echo '--find:'; ls -l /fs/*/opt/conn/bin/Connectivity* /fs/*/conn/bin/Connectivity* 2>&1 | head -n 6");
                 for (String ln : Patch.latin1(r.out).split("\n")) if (!ln.trim().isEmpty()) log.accept("  [" + host + "] " + ln.trim());
             } catch (Exception ignored) {}
         }
