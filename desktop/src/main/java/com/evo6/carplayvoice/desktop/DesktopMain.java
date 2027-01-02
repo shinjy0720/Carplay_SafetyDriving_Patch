@@ -647,6 +647,15 @@ public class DesktopMain implements Engine.Ui {
                     return;
                 }
                 log(cand + " — Connectivity 없음(이 노드·hu-jacinto·hu-omap 모두).");
+                if (s.locate("/fs/sda0/opt/conn/bin/Connectivity", null)) {
+                    log(cand + " — /opt/conn/bin 에는 안 보이지만 디스크 원본(/fs/sda0/opt/conn/bin/Connectivity)이 있습니다" + (s.node().isEmpty() ? "" : " (" + s.node() + ")") + ".");
+                    log("  CarPlay HUD 고급설정(플러그인)이 바꿔 둔 링크가 깨진 상태로 보입니다. 원본은 지워지지 않았습니다. 디스크 원본으로 연결합니다.");
+                    engine.attach(s);
+                    final String fc3 = cand;
+                    SwingUtilities.invokeLater(() -> { setConnected(true); host.setText(fc3); savePrefs(); showPage(1); });
+                    log("연결 완료 — '진단'을 누르세요.");
+                    return;
+                }
                 if (s.locateDir("/opt/conn/bin")) {
                     log(cand + " — /opt/conn/bin 폴더는 있음" + (s.node().isEmpty() ? "" : " (" + s.node() + ")") + " → 복원 전용으로 연결합니다.");
                     log("⚠ Connectivity 실행파일이 없습니다(폴더만 있음). 카플레이·블루투스가 안 될 수 있습니다. 패치는 할 수 없고, '↺ 복원·도구'에서 원본 파일로 복원만 가능합니다. 반드시 이 차에서 받은 백업 파일을 쓰세요.");

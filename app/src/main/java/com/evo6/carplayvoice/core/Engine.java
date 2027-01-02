@@ -86,7 +86,8 @@ public final class Engine {
         try {
             String ls = s.exec("ls -l " + Patch.LIVE + " 2>/dev/null").text().trim();
             long sz = s.size(Patch.LIVE);
-            boolean link = ls.startsWith("l") || ls.contains("->") || (sz >= 0 && sz < 4096);
+            // 링크가 깨져 /opt/conn/bin/Connectivity 가 아예 안 보이는 경우(2027-01 실차)도 같은 처리: 디스크 원본으로 작업.
+            boolean link = ls.startsWith("l") || ls.contains("->") || (sz >= 0 && sz < 4096) || sz < 0;
             if (!link) return;
             String disk = DISK_DIR + "/Connectivity";
             long dsz = s.size(disk);

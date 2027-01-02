@@ -165,6 +165,8 @@ public final class HuShell {
                     {"bin 최근변경", "ls -lt /opt/conn/bin; echo rc=$?"},
                     {"conn 최근변경", "ls -lt /opt/conn; echo rc=$?"},
                     {"fs", "ls /fs; echo rc=$?"},
+                    {"디스크 원본", "ls -l /fs/sda0/opt/conn/bin/Connectivity*; echo rc=$?"},
+                    {"고급설정 래퍼", "ls -l /var/opt/hmi/data/rw/carplaymenu/Connectivity /var/opt/hmi/data/rw/carplaymenu/bin/Connectivity /fs/sda1/opt/hmi/data/ID5/carplaymenu/bin/Connectivity; echo rc=$?"},
                     {"which", "which ls head grep sed dd cat; echo rc=$?"},
             };
             for (String[] p : probes) {
