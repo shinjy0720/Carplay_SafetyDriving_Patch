@@ -141,6 +141,40 @@ public final class HuShell {
             }
         }
         if (log != null) {
+            // 파이프(head/grep/tr) 없이 명령을 하나씩 돌리고 stdout+stderr+종료코드를 모두 남긴다(자르기·거르기는 여기서).
+            // 2027-01 실차: 파이프를 쓴 진단은 echo 외엔 전부 빈 출력이었다(PATH 에 head/grep/tr 이 없을 수 있음).
+            String[][] probes = {
+                    {"env", "echo PATH=$PATH; echo SHELL=$SHELL; echo node=$(uname -n)"},
+                    {"ls LIVE", "ls -l " + q(path) + "; echo rc=$?"},
+                    {"/bin/ls LIVE", "/bin/ls -l " + q(path) + "; echo rc=$?"},
+                    {"opt", "ls /opt; echo rc=$?"},
+                    {"opt/conn", "ls -l /opt/conn; echo rc=$?"},
+                    {"opt/conn/bin", "ls -l /opt/conn/bin; echo rc=$?"},
+                    {"fs", "ls /fs; echo rc=$?"},
+                    {"which", "which ls head grep sed dd cat; echo rc=$?"},
+            };
+            for (String[] p : probes) {
+                try {
+                    Result r = raw(p[1]);
+                    String all = (Patch.latin1(r.out) + "\n" + (r.err == null ? "" : r.err)).trim();
+                    int n = 0;
+                    for (String ln : all.split("\n")) {
+                        if (ln.trim().isEmpty()) continue;
+                        if (++n > 12) { log.accept("  [" + host + "] " + p[0] + ": …"); break; }
+                        log.accept("  [" + host + "] " + p[0] + ": " + ln.trim());
+                    }
+                    if (n == 0) log.accept("  [" + host + "] " + p[0] + ": (출력 없음, exit " + r.exit + ")");
+                } catch (Exception e) { log.accept("  [" + host + "] " + p[0] + ": 실패 " + e.getMessage()); }
+            }
+            try {
+                Result r = raw("pidin arg");
+                int n = 0;
+                for (String ln : Patch.latin1(r.out).split("\n"))
+                    if (ln.toLowerCase(java.util.Locale.ROOT).contains("onnectiv") && ++n <= 5) log.accept("  [" + host + "] proc: " + ln.trim());
+                if (n == 0) log.accept("  [" + host + "] proc: Connectivity 프로세스 안 보임 (pidin 출력 " + (r.out == null ? 0 : r.out.length) + "바이트, exit " + r.exit + ")");
+            } catch (Exception e) { log.accept("  [" + host + "] proc: 실패 " + e.getMessage()); }
+        }
+        if (false) {
             try {
                 // 경로가 다른 차를 위해: 실행 중인 Connectivity 의 실제 경로(pidin arg), /opt·/opt/conn·/fs 구조를 남긴다.
                 Result r = raw("echo node=$(uname -n); echo '--proc:'; pidin arg 2>&1 | grep -i connectiv | head -n 5;"
